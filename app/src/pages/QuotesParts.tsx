@@ -312,7 +312,15 @@ function BlocTransmission(props: {
         <>
           <div className="row" style={{ gap: 6, fontSize: '0.88rem', color: 'var(--muted)', marginBottom: 10 }}>
             Droits détenus au décès : <Badges pp={t.pp} us={Fraction.zero} np={t.np} />
+            {!t.usEteint.nul && <span className="badge gold nodot" style={{ textDecoration: 'line-through' }} title="L'usufruit s'éteint au décès">{t.usEteint.toString()} en usufruit</span>}
+            {!t.usEteint.nul && <span style={{ fontSize: '0.8rem' }}>(l'usufruit s'éteint, il n'est pas transmis)</span>}
           </div>
+          {!t.usEteint.nul && t.np.nul && (
+            <p className="note" style={{ marginTop: 0, marginBottom: 10 }}>
+              Pas de nue-propriété à transmettre : la nue-propriété que {t.defuntNom} a pu recevoir lors des décès précédents s'est réunie à son usufruit
+              et est devenue de la pleine propriété (art. 617 C. civ.).
+            </p>
+          )}
           <table className="detail-table">
             <tbody>
               {recus.map((r) => (
