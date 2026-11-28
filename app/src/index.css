@@ -407,3 +407,10 @@ details[open] > summary svg { transform: rotate(90deg); }
 .timeline-titre { font-weight: 600; margin-top: 2px; }
 .timeline-detail { font-size: 0.82rem; color: var(--muted); margin-top: 3px; line-height: 1.45; }
 .timeline-ref { display: inline-block; margin-top: 6px; font-size: 0.72rem; font-weight: 600; color: var(--gold); background: var(--gold-soft); padding: 2px 8px; border-radius: 999px; }
+
+/* Évite que les menus déroulants et les contrôles segmentés élargissent les grilles sur mobile */
+.form > *, .split > *, .grid > * { min-width: 0; }
+select { max-width: 100%; text-overflow: ellipsis; }
+.segmented button { white-space: normal; min-width: 0; line-height: 1.25; text-align: center; }
+.detail-table td.taux { white-space: normal; }
+@media (max-width: 600px) { .detail-table td.taux { font-size: 0.74rem; max-width: 110px; } }

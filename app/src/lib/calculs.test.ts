@@ -525,3 +525,62 @@ describe('viager', () => {
     expect(r.duhFiscal).toBe(54000); // 300 000 × 30 % × 60 %
   });
 });
+
+import { calculerQuotesParts, type FamilleBien } from './quotesParts';
+import { Fraction } from './fraction';
+
+describe('quotes-parts d\'un bien au fil des décès', () => {
+  const fam: FamilleBien = {
+    pere: { id: 'P', nom: 'Père', naissance: '1950-01-01' },
+    mere: { id: 'M', nom: 'Mère', naissance: '1952-01-01' },
+    maries: true,
+    enfants: [{ id: 'A', nom: 'A' }, { id: 'B', nom: 'B' }, { id: 'C', nom: 'C' }],
+  };
+  const commun = new Map([['P', new Fraction(1, 2)], ['M', new Fraction(1, 2)]]);
+  const resume = (e: { detentions: { nom: string; pp: Fraction; us: Fraction; np: Fraction }[] }) =>
+    Object.fromEntries(e.detentions.map((d) => [d.nom, `${d.pp}|${d.us}|${d.np}`]));
+
+  it('décès du père, la mère choisit l\'usufruit : mère 1/2 PP + 1/2 US, enfants 1/6 NP', () => {
+    const [, e1] = calculerQuotesParts(fam, commun, [{ id: '1', personneId: 'P', date: '2020-01-01', optionConjoint: { type: 'legale', option: 'usufruit' } }]);
+    expect(resume(e1)).toEqual({ Mère: '1/2|1/2|0', A: '0|0|1/6', B: '0|0|1/6', C: '0|0|1/6' });
+  });
+
+  it('puis décès d\'un enfant : mère 1/4 (réunion en pleine propriété), frères et sœurs 3/8 chacun', () => {
+    const etapes = calculerQuotesParts(fam, commun, [
+      { id: '1', personneId: 'P', date: '2020-01-01', optionConjoint: { type: 'legale', option: 'usufruit' } },
+      { id: '2', personneId: 'A', date: '2022-01-01', optionConjoint: { type: 'legale', option: 'quart' } },
+    ]);
+    // A avait 1/6 NP → mère 1/24 NP (réunie à son usufruit → PP), B et C 1/16 NP chacun
+    expect(resume(etapes[2])).toEqual({ Mère: '13/24|11/24|0', B: '0|0|11/48', C: '0|0|11/48' });
+    expect(etapes[2].explications.some((x) => x.includes('réunit'))).toBe(true);
+  });
+
+  it('option 1/4 en pleine propriété : mère 5/8, enfants 1/8 chacun', () => {
+    const [, e1] = calculerQuotesParts(fam, commun, [{ id: '1', personneId: 'P', date: '2020-01-01', optionConjoint: { type: 'legale', option: 'quart' } }]);
+    expect(resume(e1)).toEqual({ Mère: '5/8|0|0', A: '1/8|0|0', B: '1/8|0|0', C: '1/8|0|0' });
+  });
+
+  it('enchaînement complet : père, A, B, puis mère → tout revient à C', () => {
+    const etapes = calculerQuotesParts(fam, commun, [
+      { id: '1', personneId: 'P', date: '2020-01-01', optionConjoint: { type: 'legale', option: 'usufruit' } },
+      { id: '2', personneId: 'A', date: '2021-01-01', optionConjoint: { type: 'legale', option: 'quart' } },
+      { id: '3', personneId: 'B', date: '2022-01-01', optionConjoint: { type: 'legale', option: 'quart' } },
+      { id: '4', personneId: 'M', date: '2023-01-01', optionConjoint: { type: 'legale', option: 'quart' } },
+    ]);
+    expect(resume(etapes[4])).toEqual({ C: '1|0|0' });
+  });
+
+  it('les détentions totalisent toujours le bien (PP + US = 1, NP = US)', () => {
+    const etapes = calculerQuotesParts(fam, commun, [
+      { id: '1', personneId: 'M', date: '2020-01-01', optionConjoint: { type: 'ddv', option: 'quartUsufruit' } },
+      { id: '2', personneId: 'B', date: '2021-01-01', optionConjoint: { type: 'legale', option: 'quart' } },
+    ]);
+    for (const e of etapes) {
+      const pp = e.detentions.reduce((s, d) => s + d.pp.valeur, 0);
+      const us = e.detentions.reduce((s, d) => s + d.us.valeur, 0);
+      const np = e.detentions.reduce((s, d) => s + d.np.valeur, 0);
+      expect(pp + us).toBeCloseTo(1, 10);
+      expect(np).toBeCloseTo(us, 10);
+    }
+  });
+});

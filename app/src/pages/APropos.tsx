@@ -62,6 +62,9 @@ export default function APropos() {
             <li>Droits de mutation : art. 1594 D, 1584, 1595 et 1647 du CGI ; <a href={SOURCE_DMTO.url} target="_blank" rel="noreferrer">tableau DGFiP des taux</a>.</li>
             <li>Délais : art. 641 et 642 CPC, L271-1 CCH, L213-2 C. urb., 771 et 780 C. civ., 641 CGI ; jours fériés locaux : fiche F2405 de service-public.gouv.fr.</li>
             <li>Assurance-vie : art. 990 I et 757 B du CGI ; exonération des frères et sœurs : art. 796-0 ter du CGI.</li>
+            <li>Frais d'actes : art. A444-53, A444-59, A444-63, A444-66, A444-67, A444-141 et A444-143 du Code de commerce ; contribution de sécurité immobilière : art. 881 H à 881 M du CGI.</li>
+            <li>Cession de droits sociaux : art. 726 du CGI ; viager : art. 158-6 et 669 du CGI.</li>
+            <li>Quotes-parts : extinction et réunion de l'usufruit, art. 617 du Code civil.</li>
             <li>Contribution de sécurité immobilière : art. 879 du CGI.</li>
             <li>Successions et donations : art. 777, 779, 788, 790 B à 790 G du CGI.</li>
             <li>Démembrement : art. 669 du CGI.</li>

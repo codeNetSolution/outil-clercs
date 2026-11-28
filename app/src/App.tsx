@@ -3,6 +3,7 @@ import { HashRouter, NavLink, Route, Routes, useLocation } from 'react-router-do
 import {
   Calculator,
   Receipt,
+  PieChart,
   Hourglass,
   Building2,
   CalendarClock,
@@ -39,6 +40,7 @@ import Prorata from './pages/Prorata';
 import FraisActes from './pages/FraisActes';
 import Viager from './pages/Viager';
 import CessionParts from './pages/CessionParts';
+import QuotesParts from './pages/QuotesParts';
 import Bandeau from './components/Bandeau';
 import { useTheme } from './components/ui';
 import { VERSION } from './config';
@@ -61,6 +63,7 @@ const LIENS: { section: string | null; items: Lien[] }[] = [
   ] },
   { section: 'Famille', items: [
     { to: '/heritiers', label: 'Qui hérite ?', icon: GitFork },
+    { to: '/quotes-parts', label: "Quotes-parts d'un bien", icon: PieChart },
     { to: '/succession', label: 'Succession & donation', icon: Users },
   ] },
   { section: 'Rédaction', items: [{ to: '/actes', label: 'Actes & courriers', icon: FileSignature }] },
@@ -152,6 +155,7 @@ function Coquille() {
             <Route path="/frais-actes" element={<FraisActes />} />
             <Route path="/viager" element={<Viager />} />
             <Route path="/cession-parts" element={<CessionParts />} />
+            <Route path="/quotes-parts" element={<QuotesParts />} />
             <Route path="/a-propos" element={<APropos />} />
           </Routes>
         </div>
