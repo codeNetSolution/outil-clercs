@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
-import { CalendarX2, ChevronRight, Home, Info, PieChart, Plus, TriangleAlert, UserPlus, Users, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowRight, CalendarX2, ChevronRight, Gift, Home, Info, PieChart, Plus, TriangleAlert, UserPlus, Users, X } from 'lucide-react';
 import { ChampNombre } from '../components/Champ';
 import { CardHead, PageHeader, Segmented } from '../components/ui';
 import { euros } from '../lib/bareme';
 import { Fraction } from '../lib/fraction';
-import { age, calculerQuotesParts, valoriserDetentions, type Deces, type FamilleBien, type OptionConjoint } from '../lib/quotesParts';
+import { age, calculerQuotesParts, valoriserDetentions, type Deces, type FamilleBien, type OptionConjoint, type Transmission } from '../lib/quotesParts';
+import { tauxUsufruit, type Lien } from '../lib/succession';
 import { uid } from '../lib/store';
 
 type Origine = 'commun' | 'pere' | 'mere' | 'libre';
@@ -20,6 +22,7 @@ const OPTIONS: { cle: string; label: string; valeur: OptionConjoint }[] = [
 const cleOption = (o: OptionConjoint) => OPTIONS.find((x) => x.valeur.type === o.type && x.valeur.option === o.option)?.cle ?? 'usufruit';
 
 export default function QuotesParts() {
+  const nav = useNavigate();
   const [valeur, setValeur] = useState(300000);
   const [origine, setOrigine] = useState<Origine>('commun');
   const [partPere, setPartPere] = useState(50);
@@ -208,6 +211,15 @@ export default function QuotesParts() {
                   sousTitre={e.date ? `le ${new Date(e.date).toLocaleDateString('fr-FR')}` : i === 0 ? 'Avant tout décès' : 'Date à préciser'}
                   actions={derniere && i > 0 ? <span className="badge accent nodot">Situation actuelle</span> : undefined}
                 />
+                {e.transmission && (
+                  <BlocTransmission
+                    t={e.transmission}
+                    valeur={valeur}
+                    ageU={ageU}
+                    onDroits={(actif, benefs) => nav('/succession', { state: { actifBrut: actif, passif: 0, benefs } })}
+                  />
+                )}
+                {e.transmission && <h3 style={{ marginTop: 18 }}>Situation après ce décès</h3>}
                 <div className="table-wrap">
                   <table>
                     <thead><tr><th>Personne</th><th>Droits sur le bien</th><th className="num">Valeur</th></tr></thead>
@@ -252,5 +264,86 @@ export default function QuotesParts() {
         </div>
       </div>
     </>
+  );
+}
+
+const LIEN_FISCAL: Record<Transmission['recu'][number]['lien'], Lien> = {
+  conjoint: 'conjoint',
+  enfant: 'enfant',
+  parent: 'enfant', // ligne directe
+  frereSoeur: 'frereSoeur',
+  autre: 'tiers',
+};
+
+const Badges = ({ pp, us, np }: { pp: Fraction; us: Fraction; np: Fraction }) => (
+  <div className="row" style={{ gap: 4 }}>
+    {!pp.nul && <span className="badge accent nodot">{pp.toString()} en pleine propriété</span>}
+    {!us.nul && <span className="badge gold nodot">{us.toString()} en usufruit</span>}
+    {!np.nul && <span className="badge nodot">{np.toString()} en nue-propriété</span>}
+  </div>
+);
+
+/** Ce que transmet le défunt : ses droits sur le bien, leur répartition entre héritiers et l'usufruit éteint. */
+function BlocTransmission(props: {
+  t: Transmission;
+  valeur: number;
+  ageU: number | undefined;
+  onDroits: (actif: number, benefs: { nom: string; lien: Lien; quotePart: number }[]) => void;
+}) {
+  const { t, valeur, ageU } = props;
+  const u = ageU !== undefined ? tauxUsufruit(ageU) / 100 : undefined;
+  const valeurDe = (pp: Fraction, us: Fraction, np: Fraction) =>
+    u === undefined && (!us.nul || !np.nul) ? undefined : valeur * (pp.valeur + us.valeur * (u ?? 0) + np.valeur * (1 - (u ?? 0)));
+  const recus = t.recu.map((r) => ({ ...r, v: valeurDe(r.pp, r.us, r.np) }));
+  const total = recus.every((r) => r.v !== undefined) ? recus.reduce((s, r) => s + (r.v ?? 0), 0) : undefined;
+  const rien = t.pp.nul && t.np.nul;
+
+  return (
+    <div style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', padding: 16, marginBottom: 6 }}>
+      <div className="row" style={{ gap: 8, marginBottom: 10 }}>
+        <Gift size={16} style={{ color: 'var(--gold)' }} />
+        <strong>Ce que transmet {t.defuntNom}</strong>
+        <div className="spacer" />
+        {total !== undefined && !rien && <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{euros(total)}</span>}
+      </div>
+      {rien ? (
+        <p style={{ margin: 0, color: 'var(--muted)', fontSize: '0.88rem' }}>{t.defuntNom} ne détenait aucun droit transmissible sur ce bien.</p>
+      ) : (
+        <>
+          <div className="row" style={{ gap: 6, fontSize: '0.88rem', color: 'var(--muted)', marginBottom: 10 }}>
+            Droits détenus au décès : <Badges pp={t.pp} us={Fraction.zero} np={t.np} />
+          </div>
+          <table className="detail-table">
+            <tbody>
+              {recus.map((r) => (
+                <tr key={r.id}>
+                  <td style={{ fontWeight: 600 }}>{r.nom}</td>
+                  <td><Badges pp={r.pp} us={r.us} np={r.np} /></td>
+                  <td className="num">{r.v !== undefined ? euros(r.v) : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+      {!t.usEteint.nul && (
+        <p className="note" style={{ marginTop: 10, marginBottom: 0 }}>
+          Son usufruit sur {t.usEteint.toString()} du bien s'éteint et n'est pas transmis :{' '}
+          la nue-propriété de {t.extinction.map((x) => `${x.nom} (${x.part})`).join(', ')} devient de la pleine propriété, sans droits de succession (art. 1133 CGI).
+        </p>
+      )}
+      {total !== undefined && total > 0 && (
+        <button
+          className="petit"
+          style={{ marginTop: 12 }}
+          onClick={() => props.onDroits(Math.round(total), recus.filter((r) => (r.v ?? 0) > 0).map((r) => ({ nom: r.nom, lien: LIEN_FISCAL[r.lien], quotePart: Math.round(((r.v ?? 0) / total) * 1000000) / 10000 })))}
+        >
+          Droits de succession sur ce bien <ArrowRight size={14} />
+        </button>
+      )}
+      {total !== undefined && total > 0 && (
+        <p className="note" style={{ marginTop: 6, marginBottom: 0 }}>Calcul limité à ce bien : les abattements s'appliquent à l'ensemble de la succession, à déclarer en totalité.</p>
+      )}
+    </div>
   );
 }

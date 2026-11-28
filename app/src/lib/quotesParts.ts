@@ -40,9 +40,22 @@ export interface Detention {
   np: Fraction;
 }
 
+/** Ce que transmet une personne à son décès. */
+export interface Transmission {
+  defuntId: string;
+  defuntNom: string;
+  estParent: boolean;
+  pp: Fraction; // pleine propriété détenue au décès
+  np: Fraction; // nue-propriété détenue au décès
+  usEteint: Fraction; // usufruit éteint par le décès (non transmis)
+  recu: (Detention & { lien: 'conjoint' | 'enfant' | 'parent' | 'frereSoeur' | 'autre' })[];
+  extinction: { id: string; nom: string; part: Fraction }[]; // nus-propriétaires devenus pleins propriétaires
+}
+
 export interface Etape {
   titre: string;
   date?: string;
+  transmission?: Transmission;
   detentions: Detention[];
   explications: string[];
   avertissements: string[];
@@ -141,11 +154,29 @@ export function calculerQuotesParts(famille: FamilleBien, initial: Map<string, F
 
     const suivant = cloner(lots);
 
+    // Ce que détenait le défunt
+    const ppDefunt = lots.get('')?.get(x) ?? Fraction.zero;
+    let npDefunt = Fraction.zero;
+    for (const [u, p] of lots) if (u && p.has(x)) npDefunt = npDefunt.plus(p.get(x)!);
+    const recu = new Map<string, { pp: Fraction; us: Fraction; np: Fraction }>();
+    const recevoir = (id: string, champ: 'pp' | 'us' | 'np', f: Fraction) => {
+      if (f.nul) return;
+      const r = recu.get(id) ?? { pp: Fraction.zero, us: Fraction.zero, np: Fraction.zero };
+      r[champ] = r[champ].plus(f);
+      recu.set(id, r);
+    };
+    const extinction: Transmission['extinction'] = [];
+    let usEteint = Fraction.zero;
+
     // 1. Extinction de l'usufruit du défunt
     const usufruit = suivant.get(x);
     if (usufruit) {
       suivant.delete(x);
-      for (const [id, part] of usufruit) ajouter(lot(suivant, ''), id, part);
+      for (const [id, part] of usufruit) {
+        ajouter(lot(suivant, ''), id, part);
+        usEteint = usEteint.plus(part);
+        extinction.push({ id, nom: nom(id), part });
+      }
       explications.push(`L'usufruit de ${nom(x)} s'éteint à son décès : les nus-propriétaires deviennent pleins propriétaires.`);
     }
 
@@ -160,24 +191,49 @@ export function calculerQuotesParts(famille: FamilleBien, initial: Map<string, F
         const id = idHeritier(h);
         if (!u) {
           ajouter(lot(suivant, ''), id, s.fois(h.pp));
+          recevoir(id, 'pp', s.fois(h.pp));
+          if (!h.us.nul) recevoir(id, 'us', s.fois(h.us));
           if (!h.np.nul) {
             const usufruitier = dev.heritiers.find((k) => !k.us.nul);
             if (usufruitier) ajouter(lot(suivant, idHeritier(usufruitier)), id, s.fois(h.np));
+            recevoir(id, 'np', s.fois(h.np));
           }
         } else {
           // Le défunt n'avait que la nue-propriété : ses héritiers recueillent de la nue-propriété.
           ajouter(lot(suivant, u), id, s.fois(h.pp).plus(s.fois(h.np)));
+          recevoir(id, 'np', s.fois(h.pp).plus(s.fois(h.np)));
           if (!h.us.nul) approximation = true;
         }
       }
-      if (dev.restant) ajouter(lot(suivant, u), NON_ATTRIBUE, s.fois(dev.restant.fraction));
+      if (dev.restant) {
+        ajouter(lot(suivant, u), NON_ATTRIBUE, s.fois(dev.restant.fraction));
+        recevoir(NON_ATTRIBUE, u ? 'np' : 'pp', s.fois(dev.restant.fraction));
+      }
     }
     if (approximation) avertissements.push("Usufruit portant sur une nue-propriété (usufruit successif) : non géré, la part correspondante est attribuée aux nus-propriétaires.");
 
     // 3. Réunion usufruit / nue-propriété
     consolider(suivant, explications, nom);
     lots = suivant;
-    etapes.push(photo(`Décès de ${nom(x)}`, d.date, lots, explications, avertissements));
+    if (!usEteint.nul) explications.push("L'extinction de l'usufruit au décès de l'usufruitier ne donne lieu à aucun droit de succession (art. 1133 CGI).");
+    const lienDe = (id: string): Transmission['recu'][number]['lien'] => {
+      if (estParent) return id === autreParent ? 'conjoint' : 'enfant';
+      if (id === famille.pere.id || id === famille.mere.id) return 'parent';
+      return famille.enfants.some((e) => e.id === id) ? 'frereSoeur' : 'autre';
+    };
+    const transmission: Transmission = {
+      defuntId: x,
+      defuntNom: nom(x),
+      estParent,
+      pp: ppDefunt,
+      np: npDefunt,
+      usEteint,
+      recu: [...recu].map(([id, r]) => ({ id, nom: nom(id), ...r, lien: lienDe(id) })),
+      extinction,
+    };
+    const etape = photo(`Décès de ${nom(x)}`, d.date, lots, explications, avertissements);
+    etape.transmission = transmission;
+    etapes.push(etape);
   }
   return etapes;
 

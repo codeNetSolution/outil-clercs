@@ -598,3 +598,22 @@ describe('cantonnement du conjoint', () => {
     expect(Object.fromEntries(e1.detentions.map((d) => [d.nom, `${d.pp}|${d.us}|${d.np}`]))).toEqual({ Mère: '1/2|1/8|0', A: '1/8|0|1/24', B: '1/8|0|1/24', C: '1/8|0|1/24' });
   });
 });
+
+describe('quotes-parts : ce que transmet le défunt', () => {
+  const fam: FamilleBien = { pere: { id: 'P', nom: 'Père', naissance: '' }, mere: { id: 'M', nom: 'Mère', naissance: '' }, maries: true, enfants: [{ id: 'A', nom: 'A' }, { id: 'B', nom: 'B' }] };
+  const commun = new Map([['P', new Fraction(1, 2)], ['M', new Fraction(1, 2)]]);
+  it('second parent (usufruitière) : transmet sa pleine propriété, son usufruit s\'éteint', () => {
+    const etapes = calculerQuotesParts(fam, commun, [
+      { id: '1', personneId: 'P', date: '2020-01-01', optionConjoint: { type: 'legale', option: 'usufruit' } },
+      { id: '2', personneId: 'M', date: '2024-01-01', optionConjoint: { type: 'legale', option: 'usufruit' } },
+    ]);
+    const t = etapes[2].transmission!;
+    expect(`${t.pp}|${t.np}|${t.usEteint}`).toBe('1/2|0|1/2');
+    expect(t.recu.map((r) => `${r.nom}:${r.pp}|${r.np}|${r.lien}`)).toEqual(['A:1/4|0|enfant', 'B:1/4|0|enfant']);
+    expect(t.extinction.map((e) => `${e.nom}:${e.part}`)).toEqual(['A:1/4', 'B:1/4']);
+  });
+  it('premier parent avec option usufruit : le conjoint reçoit l\'usufruit, les enfants la nue-propriété', () => {
+    const [, e1] = calculerQuotesParts(fam, commun, [{ id: '1', personneId: 'P', date: '2020-01-01', optionConjoint: { type: 'legale', option: 'usufruit' } }]);
+    expect(e1.transmission!.recu.map((r) => `${r.nom}:${r.pp}|${r.us}|${r.np}|${r.lien}`)).toEqual(['Mère:0|1/2|0|conjoint', 'A:0|0|1/4|enfant', 'B:0|0|1/4|enfant']);
+  });
+});
