@@ -7,6 +7,8 @@ import {
   ENTREES_SUCCESSION_DEFAUT,
   ENTREES_VENTE_DEFAUT,
   fr,
+  ZONES,
+  type ZoneCalendrier,
   type DelaiCalcule,
   type EntreesSuccession,
   type EntreesVente,
@@ -62,9 +64,19 @@ export default function GenerateurDelais(props: {
             </label>
           </>
         )}
+        <label className="full">
+          Calendrier des jours fériés
+          <select
+            value={(props.type === 'vente' ? vente.zone : succ.zone) ?? 'national'}
+            onChange={(e) => (props.type === 'vente' ? majVente({ zone: e.target.value as ZoneCalendrier }) : majSucc({ zone: e.target.value as ZoneCalendrier }))}
+          >
+            {ZONES.map((z) => <option key={z.value} value={z.value}>{z.label}</option>)}
+          </select>
+          <span className="hint">Pour le report d'une échéance tombant un jour férié local</span>
+        </label>
         <div className="callout full" style={{ fontSize: '0.8rem' }}>
           <Info size={15} />
-          <span>Délais calculés selon les textes cités. Ils ne tiennent pas compte des jours fériés locaux (Alsace-Moselle, outre-mer) ni des clauses particulières : vérifiez-les avant de les communiquer.</span>
+          <span>Délais calculés selon les textes cités. Les clauses particulières de l'avant-contrat ne sont pas prises en compte : vérifiez les dates avant de les communiquer.</span>
         </div>
       </div>
 

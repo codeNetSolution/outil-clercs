@@ -50,7 +50,7 @@ export default function APropos() {
           <ul style={liste}>
             <li>Barèmes vérifiés le : {BAREMES_VERIFIES_LE}.</li>
             <li>Taux départementaux : tableau officiel de la DGFiP applicable au {SOURCE_DMTO.applicableAu}. Une délibération plus récente d'un département n'y figure pas.</li>
-            <li>Non gérés en succession : exonération des frères et sœurs, assurance-vie, réductions pour charges de famille.</li>
+            <li>Non gérés : réductions pour charges de famille, contrats d'assurance-vie « vie-génération », droit de retour, rapport et réduction des donations.</li>
             <li>Les modèles d'actes sont des trames indicatives, à relire et adapter.</li>
           </ul>
         </div>
@@ -60,7 +60,8 @@ export default function APropos() {
           <ul style={liste}>
             <li>Émoluments : art. A444-91 et A444-174 du Code de commerce.</li>
             <li>Droits de mutation : art. 1594 D, 1584, 1595 et 1647 du CGI ; <a href={SOURCE_DMTO.url} target="_blank" rel="noreferrer">tableau DGFiP des taux</a>.</li>
-            <li>Délais : art. 641 et 642 CPC, L271-1 CCH, L213-2 C. urb., 771 et 780 C. civ., 641 CGI.</li>
+            <li>Délais : art. 641 et 642 CPC, L271-1 CCH, L213-2 C. urb., 771 et 780 C. civ., 641 CGI ; jours fériés locaux : fiche F2405 de service-public.gouv.fr.</li>
+            <li>Assurance-vie : art. 990 I et 757 B du CGI ; exonération des frères et sœurs : art. 796-0 ter du CGI.</li>
             <li>Contribution de sécurité immobilière : art. 879 du CGI.</li>
             <li>Successions et donations : art. 777, 779, 788, 790 B à 790 G du CGI.</li>
             <li>Démembrement : art. 669 du CGI.</li>

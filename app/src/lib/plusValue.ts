@@ -9,6 +9,12 @@ export const TAUX_IR = 19;
 export const TAUX_PS = 17.2;
 
 export type ModeAcquisition = 'achat' | 'succession' | 'donation';
+export type TypeBienPV = 'bati' | 'terrain';
+
+/** Taux du prélèvement de solidarité pour les non-résidents affiliés à un régime de sécurité sociale d'un autre État de l'EEE ou de la Suisse. */
+export const TAUX_PS_EEE = 7.5;
+/** Plafond d'exonération des non-résidents (art. 150 U II 2° CGI), en plus-value nette imposable. */
+export const PLAFOND_NON_RESIDENT = 150000;
 
 export interface ParamsPlusValue {
   dateAcquisition: string;
@@ -24,6 +30,11 @@ export interface ParamsPlusValue {
   amortissementsLMNP: number; // réintégrés pour les cessions depuis le 15 février 2025
   quotePart: number; // quote-part du vendeur dont on calcule l'impôt, en %
   residencePrincipale: boolean;
+  typeBien?: TypeBienPV; // terrain à bâtir : pas de forfait travaux ni de surtaxe
+  retraiteModeste?: boolean; // art. 150 U III : pensionné ou invalide, RFR sous le plafond de l'art. 1417 I, non assujetti à l'IFI
+  remploiPremierLogement?: number; // art. 150 U II 1° bis : part du prix réinvestie dans la résidence principale (0 = non)
+  nonResidentEEE?: boolean; // art. 150 U II 2° : exonération dans la limite de 150 000 € de plus-value nette
+  affilieSecuEEE?: boolean; // prélèvement de solidarité de 7,5 % au lieu de 17,2 %
 }
 
 export const PARAMS_PV_DEFAUT: ParamsPlusValue = {
@@ -103,6 +114,9 @@ export interface ResultatPlusValue {
   surtaxe: number;
   total: number;
   netVendeur: number; // part du prix revenant au vendeur, après impôt
+  fractionRemploi: number; // part de la plus-value exonérée au titre du remploi
+  exonerationNonResident: number; // montant de plus-value nette exonéré (non-résident)
+  tauxPS: number;
 }
 
 export function calculerPlusValue(p: ParamsPlusValue): ResultatPlusValue {
@@ -119,12 +133,14 @@ export function calculerPlusValue(p: ParamsPlusValue): ResultatPlusValue {
 
   // Travaux : forfait de 15 % si le bien est détenu depuis plus de 5 ans
   const forfaitTravaux = p.prixAcquisition * 0.15;
-  const travauxForfaitApplique = annees > 5 && p.forfaitTravaux && forfaitTravaux > p.travauxReels;
+  const terrain = p.typeBien === 'terrain';
+  const travauxForfaitApplique = !terrain && annees > 5 && p.forfaitTravaux && forfaitTravaux > p.travauxReels;
   const travauxRetenus = travauxForfaitApplique ? forfaitTravaux : p.travauxReels;
 
   const prixAcquisitionMajore = p.prixAcquisition + fraisAcquisitionRetenus + travauxRetenus - p.amortissementsLMNP;
   const plusValueBrute = prixCessionNet - prixAcquisitionMajore;
-  const pvQp = plusValueBrute * qp;
+  const fractionRemploi = p.remploiPremierLogement && p.prixCession > 0 ? Math.min(1, p.remploiPremierLogement / p.prixCession) : 0;
+  const pvQp = plusValueBrute * qp * (1 - fractionRemploi);
 
   const aIR = abattementIR(annees);
   const aPS = abattementPS(annees);
@@ -132,14 +148,24 @@ export function calculerPlusValue(p: ParamsPlusValue): ResultatPlusValue {
   let exoneration: string | undefined;
   if (p.residencePrincipale) exoneration = 'Résidence principale du vendeur au jour de la cession (art. 150 U II 1° CGI)';
   else if (p.prixCession * qp <= 15000) exoneration = 'Prix de cession inférieur ou égal à 15 000 € (art. 150 U II 6° CGI)';
+  else if (p.retraiteModeste) exoneration = 'Vendeur retraité ou invalide aux revenus modestes (art. 150 U III CGI)';
+  else if (fractionRemploi >= 1) exoneration = 'Prix entièrement réinvesti dans la première résidence principale (art. 150 U II 1° bis CGI)';
   else if (plusValueBrute <= 0) exoneration = 'Pas de plus-value : moins-value non imposable';
   else if (annees >= 30) exoneration = 'Détention de plus de 30 ans : exonération totale';
 
-  const baseIR = exoneration ? 0 : Math.max(0, pvQp * (1 - aIR / 100));
-  const basePS = exoneration ? 0 : Math.max(0, pvQp * (1 - aPS / 100));
+  let baseIR = exoneration ? 0 : Math.max(0, pvQp * (1 - aIR / 100));
+  let basePS = exoneration ? 0 : Math.max(0, pvQp * (1 - aPS / 100));
+  let exonerationNonResident = 0;
+  if (p.nonResidentEEE && baseIR > 0) {
+    exonerationNonResident = Math.min(PLAFOND_NON_RESIDENT, baseIR);
+    const reste = (baseIR - exonerationNonResident) / baseIR;
+    baseIR -= exonerationNonResident;
+    basePS *= reste; // approximation : même proportion exonérée pour les prélèvements sociaux
+  }
+  const tauxPS = p.affilieSecuEEE ? TAUX_PS_EEE : TAUX_PS;
   const impotRevenu = (baseIR * TAUX_IR) / 100;
-  const prelevementsSociaux = (basePS * TAUX_PS) / 100;
-  const sur = surtaxe(baseIR);
+  const prelevementsSociaux = (basePS * tauxPS) / 100;
+  const sur = terrain ? 0 : surtaxe(baseIR);
   const total = impotRevenu + prelevementsSociaux + sur;
 
   return {
@@ -162,5 +188,8 @@ export function calculerPlusValue(p: ParamsPlusValue): ResultatPlusValue {
     surtaxe: arrondi(sur),
     total: arrondi(total),
     netVendeur: arrondi(p.prixCession * qp - total),
+    fractionRemploi,
+    exonerationNonResident: arrondi(exonerationNonResident),
+    tauxPS,
   };
 }

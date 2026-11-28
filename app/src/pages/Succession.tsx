@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ChevronRight, Gift, Info, Landmark, Scale, Scroll, UserPlus, X } from 'lucide-react';
+import { ChevronRight, Gift, Info, Landmark, Scale, Scroll, ShieldCheck, UserPlus, X } from 'lucide-react';
 import { ChampNombre } from '../components/Champ';
 import { CardHead, initiales, PageHeader, Segmented } from '../components/ui';
 import { euros, pct } from '../lib/bareme';
-import { calculerDroits, demembrement, LIENS, type Lien, type Operation } from '../lib/succession';
+import { calculerAssuranceVie, calculerDroits, demembrement, LIENS, type Lien, type Operation } from '../lib/succession';
 import { uid } from '../lib/store';
 
 interface Beneficiaire {
@@ -16,6 +16,9 @@ interface Beneficiaire {
   donationsAnterieures: number;
   donFamilial: boolean;
   fractionAbattement?: number; // représentation (art. 779 I CGI)
+  exonerationFratrie?: boolean; // art. 796-0 ter
+  avAvant70?: number; // assurance-vie : capital reçu (primes versées avant 70 ans)
+  avApres70?: number; // assurance-vie : primes versées après 70 ans
 }
 
 const nouveau = (n: number, quotePart: number): Beneficiaire => ({
@@ -45,22 +48,29 @@ export default function Succession() {
   const estSuccession = operation === 'succession';
   const majBenef = (id: string, champs: Partial<Beneficiaire>) => setBenefs((bs) => bs.map((b) => (b.id === id ? { ...b, ...champs } : b)));
 
-  const resultats = useMemo(
-    () =>
-      benefs.map((b) => {
-        const montant = operation === 'succession' ? (actifNet * b.quotePart) / 100 : b.quotePart;
-        return {
-          b,
-          montant,
-          r: calculerDroits({ operation, lien: b.lien, montant, handicap: b.handicap, donationsAnterieures: b.donationsAnterieures, donFamilialArgent: b.donFamilial, fractionAbattement: estSuccession ? b.fractionAbattement : undefined }),
-        };
-      }),
-    [benefs, operation, actifNet],
-  );
+  const resultats = useMemo(() => {
+    const av = estSuccession
+      ? calculerAssuranceVie(benefs.map((b) => ({ lien: b.lien, exonerationFratrie: b.exonerationFratrie, capitalAvant70: b.avAvant70 ?? 0, primesApres70: b.avApres70 ?? 0 })))
+      : [];
+    return benefs.map((b, i) => {
+      const part = estSuccession ? (actifNet * b.quotePart) / 100 : b.quotePart;
+      const montant = part + (av[i]?.primesTaxables757B ?? 0);
+      return {
+        b,
+        part,
+        av: av[i],
+        r: calculerDroits({
+          operation, lien: b.lien, montant, handicap: b.handicap, donationsAnterieures: b.donationsAnterieures, donFamilialArgent: b.donFamilial,
+          fractionAbattement: estSuccession ? b.fractionAbattement : undefined, exonerationFratrie: estSuccession && b.exonerationFratrie,
+        }),
+      };
+    });
+  }, [benefs, estSuccession, operation, actifNet]);
 
   const totalQuoteParts = benefs.reduce((s, b) => s + b.quotePart, 0);
-  const totalTransmis = resultats.reduce((s, x) => s + x.montant, 0);
-  const totalDroits = resultats.reduce((s, x) => s + x.r.droits, 0);
+  const totalTransmis = resultats.reduce((s, x) => s + x.part, 0);
+  const totalPrelevementAV = resultats.reduce((s, x) => s + (x.av?.prelevement990I ?? 0), 0);
+  const totalDroits = resultats.reduce((s, x) => s + x.r.droits, 0) + totalPrelevementAV;
 
   return (
     <>
@@ -99,6 +109,7 @@ export default function Succession() {
         <div className="card">
           <div className="hero-label">Total des droits</div>
           <div className="hero" style={{ fontSize: '2.4rem' }}>{euros(totalDroits)}</div>
+          {totalPrelevementAV > 0 && <div style={{ color: 'var(--muted)', fontSize: '0.84rem' }}>dont {euros(totalPrelevementAV)} de prélèvement sur l'assurance-vie</div>}
           <div style={{ color: 'var(--muted)', fontSize: '0.88rem' }}>
             sur {euros(estSuccession ? actifNet : totalTransmis)} transmis
             {totalTransmis > 0 && <> · <span style={{ whiteSpace: 'nowrap' }}>taux moyen {pct(Math.round((totalDroits / totalTransmis) * 1000) / 10)}</span></>}
@@ -119,7 +130,7 @@ export default function Succession() {
       )}
 
       <div className="grid grid-2" style={{ alignItems: 'start', marginBottom: 20 }}>
-        {resultats.map(({ b, montant, r }) => (
+        {resultats.map(({ b, part, av, r }) => (
           <div className="card" key={b.id}>
             <div className="row" style={{ flexWrap: 'nowrap', marginBottom: 16 }}>
               <div className="avatar">{initiales(b.nom.split(/\s+/)[0] ?? '', b.nom.split(/\s+/)[1] ?? '')}</div>
@@ -141,6 +152,21 @@ export default function Succession() {
                 <input type="checkbox" checked={b.handicap} onChange={(e) => majBenef(b.id, { handicap: e.target.checked })} />
                 <span>Personne handicapée <span className="hint">(abattement supplémentaire de 159 325 €)</span></span>
               </label>
+              {estSuccession && b.lien === 'frereSoeur' && (
+                <label className="check full">
+                  <input type="checkbox" checked={!!b.exonerationFratrie} onChange={(e) => majBenef(b.id, { exonerationFratrie: e.target.checked })} />
+                  <span>Exonération des frères et sœurs (art. 796-0 ter) <span className="hint">célibataire, veuf, divorcé ou séparé ; plus de 50 ans ou infirme ; domicilié avec le défunt pendant les 5 ans précédant le décès</span></span>
+                </label>
+              )}
+              {estSuccession && (
+                <details className="full">
+                  <summary><ShieldCheck size={16} />Assurance-vie {(b.avAvant70 || b.avApres70) ? '(renseignée)' : ''}</summary>
+                  <div className="form" style={{ marginTop: 10 }}>
+                    <ChampNombre label="Capital reçu, primes versées avant 70 ans" value={b.avAvant70 ?? 0} onChange={(v) => majBenef(b.id, { avAvant70: v })} suffixe="€" step={1000} hint="Art. 990 I : abattement de 152 500 €, puis 20 % et 31,25 %" />
+                    <ChampNombre label="Primes versées après 70 ans" value={b.avApres70 ?? 0} onChange={(v) => majBenef(b.id, { avApres70: v })} suffixe="€" step={1000} hint="Art. 757 B : droits de succession au-delà de 30 500 € (tous bénéficiaires)" />
+                  </div>
+                </details>
+              )}
               {!estSuccession && (
                 <label className="check full">
                   <input type="checkbox" checked={b.donFamilial} onChange={(e) => majBenef(b.id, { donFamilial: e.target.checked })} />
@@ -152,10 +178,18 @@ export default function Succession() {
             <hr className="divider" />
             <table className="detail-table">
               <tbody>
-                <tr><td>Part reçue</td><td className="num">{euros(montant)}</td></tr>
-                <tr><td>Abattement utilisé</td><td className="num">{r.exonere ? <span className="badge ok">Exonéré</span> : `− ${euros(Math.min(r.abattementDisponible, montant))}`}</td></tr>
+                <tr><td>Part reçue</td><td className="num">{euros(part)}</td></tr>
+                {!!av?.primesTaxables757B && <tr><td>Assurance-vie, primes après 70 ans taxables</td><td className="num">+ {euros(av.primesTaxables757B)}</td></tr>}
+                <tr><td>Abattement utilisé</td><td className="num">{r.exonere ? <span className="badge ok">Exonéré</span> : `− ${euros(Math.min(r.abattementDisponible, part + (av?.primesTaxables757B ?? 0)))}`}</td></tr>
                 <tr><td>Base taxable</td><td className="num">{euros(r.baseTaxable)}</td></tr>
-                <tr className="total"><td>Droits à payer</td><td className="num">{euros(r.droits)}</td></tr>
+                <tr className={av?.prelevement990I ? '' : 'total'}><td>Droits de succession</td><td className="num">{euros(r.droits)}</td></tr>
+                {!!av?.prelevement990I && (
+                  <>
+                    <tr><td>Prélèvement assurance-vie (art. 990 I)</td><td className="num">{euros(av.prelevement990I)}</td></tr>
+                    <tr className="total"><td>Total à payer</td><td className="num">{euros(r.droits + av.prelevement990I)}</td></tr>
+                  </>
+                )}
+                {av?.exonere && (b.avAvant70 || b.avApres70) ? <tr><td>Assurance-vie</td><td className="num"><span className="badge ok">Exonérée</span></td></tr> : null}
               </tbody>
             </table>
             <div className="row" style={{ marginTop: 8, fontSize: '0.82rem', color: 'var(--faint)' }}>
@@ -200,8 +234,8 @@ export default function Succession() {
       <div className="callout">
         <Info size={16} />
         <span>
-          Représentation des petits-enfants : gérée quand les bénéficiaires viennent de la page « Qui hérite ? ». Non pris en compte : exonération des frères et sœurs
-          (art. 796-0 ter), assurance-vie (art. 990 I et 757 B), réductions pour charges de famille. Droits arrondis à l'euro.
+          Représentation : gérée quand les bénéficiaires viennent de la page « Qui hérite ? ». Assurance-vie : contrats « vie-génération »
+          (abattement supplémentaire de 20 %) et contrats antérieurs au 20 novembre 1991 non distingués. Non pris en compte : réductions pour charges de famille. Droits arrondis à l'euro.
         </span>
       </div>
     </>

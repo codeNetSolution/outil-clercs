@@ -1,14 +1,24 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Baby, BookOpenText, Heart, Info, Network, TriangleAlert, UserPlus, Users, X } from 'lucide-react';
+import { ArrowRight, Baby, BookOpenText, FileSignature, Heart, Info, Network, TreePine, TriangleAlert, UserPlus, Users, X } from 'lucide-react';
 import { ChampNombre } from '../components/Champ';
 import { CardHead, PageHeader, Segmented } from '../components/ui';
 import { euros, pct } from '../lib/bareme';
-import { devolution, valoriser, type FamilleDefunt, type OptionDDV, type OptionLegale, type Souche } from '../lib/devolution';
+import {
+  devolution,
+  valoriser,
+  type EtatSouche,
+  type FamilleDefunt,
+  type OptionDDV,
+  type OptionLegale,
+  type ParentsBranche,
+  type Souche,
+} from '../lib/devolution';
 import { uid } from '../lib/store';
-import { tauxUsufruit } from '../lib/succession';
+import { tauxUsufruit, type Lien } from '../lib/succession';
 
-const nouvelleSouche = (nom: string): Souche => ({ id: uid(), nom, vivant: true, commun: true, representants: 1 });
+const nouvelleSouche = (nom: string): Souche => ({ id: uid(), nom, etat: 'vivant', commun: true, representants: 1 });
+const BRANCHE_VIDE: ParentsBranche = { nombre: 0, degre: 2 };
 
 export default function Heritiers() {
   const nav = useNavigate();
@@ -23,11 +33,24 @@ export default function Heritiers() {
     donationEntreEpoux: false,
     optionLegale: 'usufruit',
     optionDDV: 'usufruit',
+    ascendantsPaternels: BRANCHE_VIDE,
+    ascendantsMaternels: BRANCHE_VIDE,
+    collaterauxPaternels: { nombre: 0, degre: 3 },
+    collaterauxMaternels: { nombre: 0, degre: 3 },
+    legs: { actif: false, beneficiaire: 'Partenaire de PACS', lien: 'conjoint', pourcentageQD: 100 },
   });
   const set = <K extends keyof FamilleDefunt>(k: K, v: FamilleDefunt[K]) => setF((x) => ({ ...x, [k]: v }));
   const r = useMemo(() => devolution(f), [f]);
   const parts = useMemo(() => valoriser(r, actifNet, f.ageConjoint), [r, actifNet, f.ageConjoint]);
-  const aEnfants = f.enfants.some((e) => e.vivant || e.representants > 0);
+
+  const utile = (s: Souche) => s.etat === 'vivant' || s.representants > 0;
+  const aEnfants = f.enfants.some(utile);
+  const aFreres = f.freresSoeurs.some(utile);
+  const nbParents = (f.pere ? 1 : 0) + (f.mere ? 1 : 0);
+  const voirAscendants = !aEnfants && !f.conjoint && !aFreres && nbParents < 2;
+  const aAscendants = (f.ascendantsPaternels?.nombre ?? 0) > 0 || (f.ascendantsMaternels?.nombre ?? 0) > 0;
+  const voirCollateraux = !aEnfants && !f.conjoint && !aFreres && nbParents === 0 && !aAscendants;
+  const legs = f.legs!;
 
   const versDroits = () => {
     nav('/succession', {
@@ -41,11 +64,7 @@ export default function Heritiers() {
 
   return (
     <>
-      <PageHeader
-        eyebrow="Calculs"
-        titre="Qui hérite ?"
-        description="Répartition de la succession selon la loi, à partir de la composition de la famille du défunt."
-      />
+      <PageHeader eyebrow="Calculs" titre="Qui hérite ?" description="Répartition de la succession selon la loi, à partir de la composition de la famille du défunt." />
 
       <div className="split">
         <div className="stack">
@@ -54,7 +73,7 @@ export default function Heritiers() {
             <div className="form">
               <label className="check full">
                 <input type="checkbox" checked={f.conjoint} onChange={(e) => set('conjoint', e.target.checked)} />
-                <span>Le défunt laisse un conjoint survivant <span className="hint">(marié et non divorcé ; le partenaire de PACS n'hérite pas sans testament)</span></span>
+                <span>Le défunt laisse un conjoint survivant <span className="hint">(marié et non divorcé ; le partenaire de PACS n'hérite que par testament : voir « Testament » plus bas)</span></span>
               </label>
               {f.conjoint && (
                 <>
@@ -80,10 +99,7 @@ export default function Heritiers() {
                       <Segmented<OptionLegale>
                         value={r.optionConjointOuverte ? f.optionLegale : 'quart'}
                         onChange={(v) => set('optionLegale', v)}
-                        options={[
-                          { value: 'usufruit', label: 'Usufruit de tout' },
-                          { value: 'quart', label: '1/4 en pleine propriété' },
-                        ]}
+                        options={[{ value: 'usufruit', label: 'Usufruit de tout' }, { value: 'quart', label: '1/4 en pleine propriété' }]}
                       />
                       {!r.optionConjointOuverte && <span className="hint">Option impossible : au moins un enfant n'est pas commun aux deux époux.</span>}
                     </label>
@@ -93,30 +109,73 @@ export default function Heritiers() {
             </div>
           </div>
 
-          <SoucheListe
-            titre="Enfants du défunt"
-            icone={Baby}
-            souches={f.enfants}
-            onChange={(v) => set('enfants', v)}
-            prefixe="Enfant"
-            avecCommun={f.conjoint}
-            libelleRepresentants="petits-enfants"
-          />
+          <SoucheListe titre="Enfants du défunt" icone={Baby} souches={f.enfants} onChange={(v) => set('enfants', v)} prefixe="Enfant" avecCommun={f.conjoint} libelleRepresentants="petits-enfants" />
 
           {!aEnfants && (
-            <>
-              <div className="card">
-                <CardHead icon={Users} titre="Parents" />
-                <div className="form">
-                  <label className="check"><input type="checkbox" checked={f.pere} onChange={(e) => set('pere', e.target.checked)} /><span>Le père est vivant</span></label>
-                  <label className="check"><input type="checkbox" checked={f.mere} onChange={(e) => set('mere', e.target.checked)} /><span>La mère est vivante</span></label>
-                </div>
+            <div className="card">
+              <CardHead icon={Users} titre="Parents" />
+              <div className="form">
+                <label className="check"><input type="checkbox" checked={f.pere} onChange={(e) => set('pere', e.target.checked)} /><span>Le père est vivant</span></label>
+                <label className="check"><input type="checkbox" checked={f.mere} onChange={(e) => set('mere', e.target.checked)} /><span>La mère est vivante</span></label>
               </div>
-              {!f.conjoint && (
-                <SoucheListe titre="Frères et sœurs" icone={Network} souches={f.freresSoeurs} onChange={(v) => set('freresSoeurs', v)} prefixe="Frère / sœur" libelleRepresentants="neveux et nièces" />
-              )}
-            </>
+            </div>
           )}
+          {!aEnfants && !f.conjoint && (
+            <SoucheListe
+              titre="Frères et sœurs"
+              sousTitre="Y compris demi-frères et demi-sœurs (parts égales)"
+              icone={Network}
+              souches={f.freresSoeurs}
+              onChange={(v) => set('freresSoeurs', v)}
+              prefixe="Frère / sœur"
+              libelleRepresentants="neveux et nièces"
+            />
+          )}
+
+          {voirAscendants && (
+            <div className="card">
+              <CardHead icon={TreePine} titre="Grands-parents" sousTitre={nbParents === 1 ? `Seuls comptent ceux de la branche ${f.pere ? 'maternelle' : 'paternelle'}` : 'Ascendants les plus proches de chaque branche'} />
+              <div className="form">
+                {(nbParents === 0 || f.mere) && <BrancheAscendants titre="Branche paternelle" valeur={f.ascendantsPaternels!} onChange={(v) => set('ascendantsPaternels', v)} />}
+                {(nbParents === 0 || f.pere) && <BrancheAscendants titre="Branche maternelle" valeur={f.ascendantsMaternels!} onChange={(v) => set('ascendantsMaternels', v)} />}
+              </div>
+            </div>
+          )}
+
+          {voirCollateraux && (
+            <div className="card">
+              <CardHead icon={TreePine} titre="Oncles, tantes, cousins" sousTitre="Collatéraux les plus proches de chaque branche, jusqu'au 6e degré" />
+              <div className="form">
+                <BrancheCollateraux titre="Branche paternelle" valeur={f.collaterauxPaternels!} onChange={(v) => set('collaterauxPaternels', v)} />
+                <BrancheCollateraux titre="Branche maternelle" valeur={f.collaterauxMaternels!} onChange={(v) => set('collaterauxMaternels', v)} />
+              </div>
+            </div>
+          )}
+
+          <div className="card">
+            <CardHead icon={FileSignature} titre="Testament" sousTitre="Facultatif" />
+            <div className="form">
+              <label className="check full">
+                <input type="checkbox" checked={legs.actif} onChange={(e) => set('legs', { ...legs, actif: e.target.checked })} />
+                <span>Le défunt a légué tout ou partie de la quotité disponible</span>
+              </label>
+              {legs.actif && (
+                <>
+                  <label>Bénéficiaire<input value={legs.beneficiaire} onChange={(e) => set('legs', { ...legs, beneficiaire: e.target.value })} /></label>
+                  <label>Lien avec le défunt
+                    <select value={legs.lien} onChange={(e) => set('legs', { ...legs, lien: e.target.value as Lien })}>
+                      <option value="conjoint">Partenaire de PACS (exonéré)</option>
+                      <option value="tiers">Concubin, ami ou autre non-parent (60 %)</option>
+                      <option value="neveuNiece">Neveu ou nièce (55 %)</option>
+                      <option value="parent4eDegre">Autre parent jusqu'au 4e degré (55 %)</option>
+                      <option value="petitEnfant">Petit-enfant</option>
+                    </select>
+                  </label>
+                  <ChampNombre label="Part de la quotité disponible léguée" value={legs.pourcentageQD} onChange={(v) => set('legs', { ...legs, pourcentageQD: Math.min(100, v) })} suffixe="%" hint="100 % = toute la quotité disponible" />
+                </>
+              )}
+            </div>
+          </div>
 
           <div className="card">
             <ChampNombre label="Actif net de succession (facultatif)" value={actifNet} onChange={setActifNet} suffixe="€" step={1000} hint="Pour estimer la valeur reçue par chacun" />
@@ -125,16 +184,12 @@ export default function Heritiers() {
 
         <div className="stack sticky resultat">
           <div className="card">
-            <CardHead icon={BookOpenText} titre="Répartition légale" sousTitre={`${r.heritiers.length} héritier(s)`} />
+            <CardHead icon={BookOpenText} titre="Répartition" sousTitre={`${r.heritiers.length} bénéficiaire(s)`} />
             {r.heritiers.length > 0 && (
               <div className="table-wrap">
                 <table>
                   <thead>
-                    <tr>
-                      <th>Héritier</th>
-                      <th>Droits reçus</th>
-                      <th className="num">Valeur</th>
-                    </tr>
+                    <tr><th>Héritier</th><th>Droits reçus</th><th className="num">Valeur</th></tr>
                   </thead>
                   <tbody>
                     {parts.map((h, i) => (
@@ -168,7 +223,7 @@ export default function Heritiers() {
             )}
             {r.quotiteDisponible && (
               <p className="note">
-                Réserve héréditaire des enfants : <strong>{r.reserve!.toString()}</strong> · quotité disponible : <strong>{r.quotiteDisponible.toString()}</strong> (art. 913 C. civ.).
+                Réserve héréditaire : <strong>{r.reserve!.toString()}</strong> · quotité disponible : <strong>{r.quotiteDisponible.toString()}</strong> (art. 913 et 914-1 C. civ.).
               </p>
             )}
             {r.heritiers.length > 0 && (
@@ -191,8 +246,8 @@ export default function Heritiers() {
           <div className="callout" style={{ fontSize: '0.8rem' }}>
             <Info size={15} />
             <span>
-              Répartition légale sans testament (hors donation entre époux). Non gérés : grands-parents et cousins, demi-frères et demi-sœurs,
-              droit de retour, legs, renonciation d'un héritier, rapport et réduction des donations.
+              Non gérés : droit de retour, rapport et réduction des donations antérieures, testament comportant plusieurs legs, imputation des
+              libéralités sur les droits du conjoint. Successions ouvertes depuis le 1er juillet 2002.
             </span>
           </div>
         </div>
@@ -201,8 +256,48 @@ export default function Heritiers() {
   );
 }
 
+function BrancheAscendants(props: { titre: string; valeur: ParentsBranche; onChange: (v: ParentsBranche) => void }) {
+  const gp = props.valeur.degre === 2 ? props.valeur.nombre : 0;
+  const agp = props.valeur.degre === 3 ? props.valeur.nombre : 0;
+  return (
+    <div className="full" style={{ display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
+      <div style={{ gridColumn: '1 / -1', fontWeight: 600, fontSize: '0.85rem' }}>{props.titre}</div>
+      <label>Grands-parents vivants
+        <select value={gp} onChange={(e) => props.onChange({ nombre: Number(e.target.value), degre: 2 })}>
+          {[0, 1, 2].map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+      </label>
+      {gp === 0 && (
+        <label>Arrière-grands-parents vivants
+          <select value={agp} onChange={(e) => props.onChange({ nombre: Number(e.target.value), degre: 3 })}>
+            {[0, 1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </label>
+      )}
+    </div>
+  );
+}
+
+function BrancheCollateraux(props: { titre: string; valeur: ParentsBranche; onChange: (v: ParentsBranche) => void }) {
+  return (
+    <div className="full" style={{ display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
+      <div style={{ gridColumn: '1 / -1', fontWeight: 600, fontSize: '0.85rem' }}>{props.titre}</div>
+      <label>Parents les plus proches
+        <select value={props.valeur.degre} onChange={(e) => props.onChange({ ...props.valeur, degre: Number(e.target.value) })}>
+          <option value={3}>Oncles et tantes (3e degré)</option>
+          <option value={4}>Cousins germains, grands-oncles (4e)</option>
+          <option value={5}>Enfants de cousins germains (5e)</option>
+          <option value={6}>Cousins issus de germains (6e)</option>
+        </select>
+      </label>
+      <ChampNombre label="Nombre" value={props.valeur.nombre} onChange={(v) => props.onChange({ ...props.valeur, nombre: Math.floor(v) })} suffixe="pers." />
+    </div>
+  );
+}
+
 function SoucheListe(props: {
   titre: string;
+  sousTitre?: string;
   icone: typeof Baby;
   souches: Souche[];
   onChange: (s: Souche[]) => void;
@@ -216,6 +311,7 @@ function SoucheListe(props: {
       <CardHead
         icon={props.icone}
         titre={props.titre}
+        sousTitre={props.sousTitre}
         actions={<button className="petit" onClick={() => props.onChange([...props.souches, nouvelleSouche(`${props.prefixe} ${props.souches.length + 1}`)])}><UserPlus size={15} />Ajouter</button>}
       />
       {props.souches.length === 0 ? (
@@ -225,13 +321,14 @@ function SoucheListe(props: {
           {props.souches.map((s) => (
             <div key={s.id} className="checklist-item" style={{ flexWrap: 'wrap', gap: 10 }}>
               <input value={s.nom} onChange={(e) => maj(s.id, { nom: e.target.value })} aria-label="Nom" style={{ flex: '1 1 140px' }} />
-              <select value={s.vivant ? 'vivant' : 'decede'} onChange={(e) => maj(s.id, { vivant: e.target.value === 'vivant' })} style={{ width: 'auto' }} aria-label="Vivant ou décédé">
-                <option value="vivant">Vivant</option>
-                <option value="decede">Décédé avant le défunt</option>
+              <select value={s.etat} onChange={(e) => maj(s.id, { etat: e.target.value as EtatSouche })} style={{ width: 'auto' }} aria-label="Situation">
+                <option value="vivant">Vivant, accepte</option>
+                <option value="predecede">Décédé avant le défunt</option>
+                <option value="renonce">Renonce à la succession</option>
               </select>
-              {!s.vivant && (
-                <div style={{ width: 120 }} title={`Nombre de ${props.libelleRepresentants}`}>
-                  <ChampNombre value={s.representants} onChange={(v) => maj(s.id, { representants: Math.floor(v) })} suffixe="pers."  ariaLabel={`Nombre de ${props.libelleRepresentants}`} />
+              {s.etat !== 'vivant' && (
+                <div style={{ width: 120 }} title={`Nombre de ${props.libelleRepresentants} qui le représentent`}>
+                  <ChampNombre value={s.representants} onChange={(v) => maj(s.id, { representants: Math.floor(v) })} suffixe="pers." ariaLabel={`Nombre de ${props.libelleRepresentants}`} />
                 </div>
               )}
               {props.avecCommun && (

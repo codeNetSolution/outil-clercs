@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import { BadgeCheck, ChevronRight, Gift, Hourglass, Printer, Scroll, ShoppingCart, SlidersHorizontal, Wallet } from 'lucide-react';
+import { BadgeCheck, Building2, ChevronRight, Gift, Hourglass, LandPlot, Printer, Scroll, ShoppingCart, SlidersHorizontal, Wallet } from 'lucide-react';
 import { ChampNombre } from '../components/Champ';
 import { CardHead, PageHeader, Segmented } from '../components/ui';
 import { euros, pct } from '../lib/bareme';
-import { calculerPlusValue, PARAMS_PV_DEFAUT, TAUX_IR, TAUX_PS, type ModeAcquisition, type ParamsPlusValue } from '../lib/plusValue';
+import { calculerPlusValue, PARAMS_PV_DEFAUT, PLAFOND_NON_RESIDENT, TAUX_IR, type ModeAcquisition, type ParamsPlusValue, type TypeBienPV } from '../lib/plusValue';
 import { fr } from '../lib/delais';
 
 export default function PlusValue() {
@@ -22,7 +22,7 @@ export default function PlusValue() {
 
   const parts = [
     { nom: `Impôt sur le revenu (${TAUX_IR} %)`, valeur: r.impotRevenu, couleur: 'var(--series-1)' },
-    { nom: `Prélèvements sociaux (${pct(TAUX_PS)})`, valeur: r.prelevementsSociaux, couleur: 'var(--series-2)' },
+    { nom: `Prélèvements sociaux (${pct(r.tauxPS)})`, valeur: r.prelevementsSociaux, couleur: 'var(--series-2)' },
     { nom: 'Surtaxe (plus-value > 50 000 €)', valeur: r.surtaxe, couleur: 'var(--series-3)' },
   ];
   const part = (v: number) => (r.total ? (v / r.total) * 100 : 0);
@@ -48,8 +48,38 @@ export default function PlusValue() {
               <span>Le bien est la résidence principale du vendeur au jour de la vente <span className="hint">(exonération totale)</span></span>
             </label>
             <ChampNombre label="Quote-part du vendeur" value={p.quotePart} onChange={(v) => set('quotePart', Math.min(100, v))} suffixe="%" hint="ex : 50 % pour un couple, calcul par vendeur" />
+            <label className="check full">
+              <input type="checkbox" checked={!!p.retraiteModeste} onChange={(e) => set('retraiteModeste', e.target.checked)} />
+              <span>Retraité ou invalide aux revenus modestes <span className="hint">(revenu fiscal de référence de l'avant-dernière année sous le plafond de l'art. 1417 I du CGI, non soumis à l'IFI : exonération totale)</span></span>
+            </label>
+            <label className="check full">
+              <input type="checkbox" checked={p.remploiPremierLogement !== undefined && p.remploiPremierLogement > 0} onChange={(e) => set('remploiPremierLogement', e.target.checked ? p.prixCession : 0)} />
+              <span>Première cession d'un logement avec remploi <span className="hint">(pas propriétaire de sa résidence principale depuis 4 ans, rachat ou construction de sa résidence principale dans les 24 mois)</span></span>
+            </label>
+            {!!p.remploiPremierLogement && (
+              <ChampNombre className="full" label="Part du prix réinvestie" value={p.remploiPremierLogement} onChange={(v) => set('remploiPremierLogement', Math.min(v, p.prixCession))} suffixe="€" step={1000} hint="Seule la fraction de plus-value correspondante est exonérée" />
+            )}
+            <label className="check full">
+              <input type="checkbox" checked={!!p.nonResidentEEE} onChange={(e) => set('nonResidentEEE', e.target.checked)} />
+              <span>Non-résident, ressortissant de l'Union européenne ou de l'EEE <span className="hint">(domicilié fiscalement en France au moins 2 ans, vente dans les 10 ans du départ : exonération jusqu'à {euros(PLAFOND_NON_RESIDENT)} de plus-value nette)</span></span>
+            </label>
+            <label className="check full">
+              <input type="checkbox" checked={!!p.affilieSecuEEE} onChange={(e) => set('affilieSecuEEE', e.target.checked)} />
+              <span>Affilié à la sécurité sociale d'un autre État de l'EEE ou de la Suisse <span className="hint">(prélèvement de solidarité de 7,5 % au lieu de 17,2 %)</span></span>
+            </label>
 
             <div className="form-section">L'acquisition</div>
+            <label className="full">
+              Nature du bien
+              <Segmented<TypeBienPV>
+                value={p.typeBien ?? 'bati'}
+                onChange={(v) => set('typeBien', v)}
+                options={[
+                  { value: 'bati', label: 'Bien bâti', icon: Building2 },
+                  { value: 'terrain', label: 'Terrain à bâtir', icon: LandPlot },
+                ]}
+              />
+            </label>
             <label className="full">
               Le vendeur a reçu le bien par
               <Segmented<ModeAcquisition>
@@ -177,14 +207,16 @@ export default function PlusValue() {
                   {p.amortissementsLMNP > 0 && <tr className="sub"><td>Amortissements LMNP réintégrés</td><td /><td className="num">− {euros(p.amortissementsLMNP)}</td></tr>}
 
                   <tr className="groupe"><td>Plus-value brute</td><td className="num taux">{p.quotePart < 100 ? `quote-part ${pct(p.quotePart)}` : ''}</td><td className="num">{euros(r.plusValueBruteQuotePart)}</td></tr>
+                  {r.fractionRemploi > 0 && r.fractionRemploi < 1 && <tr className="sub"><td>Exonération pour remploi</td><td className="num taux">{pct(Math.round(r.fractionRemploi * 10000) / 100)}</td><td className="num">appliquée</td></tr>}
 
                   <tr className="groupe"><td>Impôt sur le revenu</td><td /><td className="num">{euros(r.impotRevenu)}</td></tr>
                   <tr className="sub"><td>Abattement pour {r.annees} ans de détention</td><td className="num taux">{pct(r.abattementIR)}</td><td className="num">base {euros(r.baseIR)}</td></tr>
+                  {r.exonerationNonResident > 0 && <tr className="sub"><td>Exonération non-résident</td><td /><td className="num">− {euros(r.exonerationNonResident)}</td></tr>}
                   <tr className="sub"><td>Taux</td><td className="num taux">{TAUX_IR} %</td><td className="num">{euros(r.impotRevenu)}</td></tr>
 
                   <tr className="groupe"><td>Prélèvements sociaux</td><td /><td className="num">{euros(r.prelevementsSociaux)}</td></tr>
                   <tr className="sub"><td>Abattement pour {r.annees} ans de détention</td><td className="num taux">{pct(r.abattementPS)}</td><td className="num">base {euros(r.basePS)}</td></tr>
-                  <tr className="sub"><td>Taux</td><td className="num taux">{pct(TAUX_PS)}</td><td className="num">{euros(r.prelevementsSociaux)}</td></tr>
+                  <tr className="sub"><td>Taux</td><td className="num taux">{pct(r.tauxPS)}</td><td className="num">{euros(r.prelevementsSociaux)}</td></tr>
 
                   {r.surtaxe > 0 && <tr className="groupe"><td>Surtaxe sur plus-value élevée</td><td className="num taux">base {euros(r.baseIR)}</td><td className="num">{euros(r.surtaxe)}</td></tr>}
                   <tr className="total"><td>Total</td><td /><td className="num">{euros(r.total)}</td></tr>
@@ -195,8 +227,8 @@ export default function PlusValue() {
 
           <div className="callout" style={{ fontSize: '0.8rem' }}>
             <span>
-              Non pris en compte : exonérations des retraités et invalides modestes, du premier logement avec remploi, des non-résidents, des
-              cessions à un organisme de logement social ; règles des terrains à bâtir ; répartition des frais en cas de vente d'une partie du bien.
+              Non pris en compte : cessions à un organisme de logement social, expropriation, droit de surélévation, répartition des frais en cas de
+              vente d'une partie du bien. Non-résident : la même proportion d'exonération est appliquée aux prélèvements sociaux (approximation).
               Le seuil de 15 000 € est appliqué à la quote-part du vendeur : à vérifier selon la situation (indivision, communauté).
             </span>
           </div>

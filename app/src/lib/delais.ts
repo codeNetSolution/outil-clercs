@@ -47,8 +47,40 @@ export function paques(annee: number): string {
   return versIso(new Date(Date.UTC(annee, mois - 1, jour)));
 }
 
-/** Jours fériés légaux en France (droit commun, hors spécificités d'Alsace-Moselle et d'outre-mer). */
-export function joursFeries(annee: number): Map<string, string> {
+/**
+ * Calendrier local. Source : service-public.gouv.fr, fiche F2405 (vérifiée le 1er janvier 2026).
+ * - Alsace-Moselle : 26 décembre ; Vendredi saint seulement dans les communes ayant un temple protestant ou une église mixte.
+ * - Outre-mer : jour de commémoration de l'abolition de l'esclavage.
+ */
+export type ZoneCalendrier = 'national' | 'alsace' | 'alsaceVendrediSaint' | '971' | '972' | '973' | '974' | '976' | '977' | '978';
+
+export const ZONES: { value: ZoneCalendrier; label: string }[] = [
+  { value: 'national', label: 'Calendrier national' },
+  { value: 'alsace', label: 'Alsace-Moselle (26 décembre)' },
+  { value: 'alsaceVendrediSaint', label: 'Alsace-Moselle avec Vendredi saint (commune avec temple protestant ou église mixte)' },
+  { value: '971', label: 'Guadeloupe (27 mai)' },
+  { value: '972', label: 'Martinique (22 mai)' },
+  { value: '973', label: 'Guyane (10 juin)' },
+  { value: '974', label: 'La Réunion (20 décembre)' },
+  { value: '976', label: 'Mayotte (27 avril)' },
+  { value: '977', label: 'Saint-Barthélemy (9 octobre)' },
+  { value: '978', label: 'Saint-Martin (27 mai)' },
+];
+
+const ABOLITION: Partial<Record<ZoneCalendrier, string>> = {
+  '971': '05-27', '972': '05-22', '973': '06-10', '974': '12-20', '976': '04-27', '977': '10-09', '978': '05-27',
+};
+
+/** Zone de calendrier déduite d'un code de département (voir departements.ts). */
+export function zoneDepuisDepartement(code: string | undefined): ZoneCalendrier {
+  if (!code) return 'national';
+  if (['57', '67', '68'].includes(code)) return 'alsace';
+  if (code in ABOLITION) return code as ZoneCalendrier;
+  return 'national';
+}
+
+/** Jours fériés légaux, selon la zone (national par défaut). */
+export function joursFeries(annee: number, zone: ZoneCalendrier = 'national'): Map<string, string> {
   const p = paques(annee);
   const f = new Map<string, string>([
     [`${annee}-01-01`, 'Jour de l\'an'],
@@ -63,26 +95,30 @@ export function joursFeries(annee: number): Map<string, string> {
     [`${annee}-11-11`, 'Armistice 1918'],
     [`${annee}-12-25`, 'Noël'],
   ]);
+  if (zone === 'alsace' || zone === 'alsaceVendrediSaint') f.set(`${annee}-12-26`, '2e jour de Noël');
+  if (zone === 'alsaceVendrediSaint') f.set(ajouterJours(p, -2), 'Vendredi saint');
+  const ab = ABOLITION[zone];
+  if (ab) f.set(`${annee}-${ab}`, "Abolition de l'esclavage");
   return f;
 }
 
-export function estJourFerie(iso: string): string | undefined {
-  return joursFeries(Number(iso.slice(0, 4))).get(iso);
+export function estJourFerie(iso: string, zone: ZoneCalendrier = 'national'): string | undefined {
+  return joursFeries(Number(iso.slice(0, 4)), zone).get(iso);
 }
 
-export function estOuvrable(iso: string): boolean {
+export function estOuvrable(iso: string, zone: ZoneCalendrier = 'national'): boolean {
   const j = versDate(iso).getUTCDay();
-  return j !== 0 && j !== 6 && !estJourFerie(iso);
+  return j !== 0 && j !== 6 && !estJourFerie(iso, zone);
 }
 
 /** Art. 642 du CPC : un délai qui expire un samedi, un dimanche ou un jour férié est prorogé au premier jour ouvrable suivant. */
-export function proroger(iso: string): { date: string; proroge: boolean; motif?: string } {
+export function proroger(iso: string, zone: ZoneCalendrier = 'national'): { date: string; proroge: boolean; motif?: string } {
   let d = iso;
   let motif: string | undefined;
-  while (!estOuvrable(d)) {
+  while (!estOuvrable(d, zone)) {
     if (!motif) {
       const jour = versDate(d).getUTCDay();
-      motif = estJourFerie(d) ?? (jour === 6 ? 'samedi' : 'dimanche');
+      motif = estJourFerie(d, zone) ?? (jour === 6 ? 'samedi' : 'dimanche');
     }
     d = ajouterJours(d, 1);
   }
@@ -105,6 +141,7 @@ export interface EntreesVente {
   joursPret: number; // délai contractuel de la condition suspensive de prêt
   dateReceptionDIA: string; // réception de la DIA par la mairie
   dateSignaturePrevue: string;
+  zone?: ZoneCalendrier;
 }
 
 export const ENTREES_VENTE_DEFAUT: EntreesVente = {
@@ -119,7 +156,7 @@ export function delaisVente(e: EntreesVente): DelaiCalcule[] {
   const res: DelaiCalcule[] = [];
   if (e.datePresentationSRU) {
     const brut = ajouterJours(e.datePresentationSRU, 10);
-    const p = proroger(brut);
+    const p = proroger(brut, e.zone);
     res.push({
       cle: 'sru',
       libelle: "Fin du délai de rétractation de l'acquéreur",
@@ -156,20 +193,21 @@ export function delaisVente(e: EntreesVente): DelaiCalcule[] {
       reference: 'Clause de l\'avant-contrat',
     });
   }
-  return res.sort((a, b) => a.date.localeCompare(b.date)).map(signalerNonOuvrable);
+  return res.sort((a, b) => a.date.localeCompare(b.date)).map((d) => signalerNonOuvrable(d, e.zone));
 }
 
 /** Signale les échéances qui tombent un jour non ouvrable lorsqu'aucun report automatique n'a été appliqué. */
-function signalerNonOuvrable(d: DelaiCalcule): DelaiCalcule {
-  if (d.proroge || estOuvrable(d.date)) return d;
+function signalerNonOuvrable(d: DelaiCalcule, zone: ZoneCalendrier = 'national'): DelaiCalcule {
+  if (d.proroge || estOuvrable(d.date, zone)) return d;
   const jour = new Date(d.date + 'T00:00:00Z').getUTCDay();
-  const quoi = estJourFerie(d.date) ?? (jour === 6 ? 'un samedi' : 'un dimanche');
+  const quoi = estJourFerie(d.date, zone) ?? (jour === 6 ? 'un samedi' : 'un dimanche');
   return { ...d, remarque: `Tombe ${quoi.startsWith('un') ? quoi : `un jour férié (${quoi})`} : vérifiez si un report s'applique.` };
 }
 
 export interface EntreesSuccession {
   dateDeces: string;
   decesEnMetropole: boolean;
+  zone?: ZoneCalendrier;
 }
 
 export const ENTREES_SUCCESSION_DEFAUT: EntreesSuccession = { dateDeces: '', decesEnMetropole: true };
@@ -199,7 +237,7 @@ export function delaisSuccession(e: EntreesSuccession): DelaiCalcule[] {
       base: "10 ans après l'ouverture de la succession",
       reference: 'Art. 780 C. civ.',
     },
-  ].map(signalerNonOuvrable);
+  ].map((d) => signalerNonOuvrable(d, e.zone));
 }
 
 export const fr = (iso: string) =>

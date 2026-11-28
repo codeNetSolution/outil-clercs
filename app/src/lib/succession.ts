@@ -93,6 +93,8 @@ export interface ParamsDroits {
   donFamilialArgent: boolean; // art. 790 G : 31 865 € (donateur < 80 ans, bénéficiaire majeur)
   /** Part de l'abattement attribuée en cas de représentation (art. 779 I CGI : l'abattement se divise entre les représentants). */
   fractionAbattement?: number;
+  /** Frère ou sœur remplissant les conditions de l'art. 796-0 ter CGI (exonération totale en succession). */
+  exonerationFratrie?: boolean;
 }
 
 export interface ResultatDroits {
@@ -112,7 +114,7 @@ export function calculerDroits(p: ParamsDroits): ResultatDroits {
   let montant = p.montant;
   if (p.operation === 'donation' && p.donFamilialArgent) montant = Math.max(0, montant - 31865);
 
-  if (r.exonere) {
+  if (r.exonere || (p.operation === 'succession' && p.lien === 'frereSoeur' && p.exonerationFratrie)) {
     return {
       exonere: true,
       abattementTotal: 0,
@@ -176,4 +178,46 @@ export function demembrement(valeurPleinePropriete: number, ageUsufruitier: numb
     usufruit: arrondi((valeurPleinePropriete * u) / 100),
     nuePropriete: arrondi((valeurPleinePropriete * (100 - u)) / 100),
   };
+}
+
+/* ───────────── Assurance-vie (art. 990 I et 757 B du CGI) ───────────── */
+// Source : impots.gouv.fr et BOFiP (BOI-TCAS-AUT-60).
+export const ABATTEMENT_990I = 152500;
+export const SEUIL_990I = 700000;
+export const ABATTEMENT_757B = 30500;
+
+export interface EntreeAssuranceVie {
+  lien: Lien;
+  exonerationFratrie?: boolean;
+  capitalAvant70: number; // sommes reçues au titre des primes versées avant 70 ans
+  primesApres70: number; // primes versées après 70 ans (les intérêts sont exonérés)
+}
+
+export interface ResultatAssuranceVie {
+  exonere: boolean;
+  baseTaxable990I: number;
+  prelevement990I: number;
+  abattement757B: number;
+  primesTaxables757B: number; // à ajouter à la part successorale taxable du bénéficiaire
+}
+
+/** Bénéficiaires exonérés : conjoint, partenaire de PACS (art. 796-0 bis), frère ou sœur remplissant les conditions (art. 796-0 ter). */
+const avExonere = (e: EntreeAssuranceVie) => e.lien === 'conjoint' || (e.lien === 'frereSoeur' && !!e.exonerationFratrie);
+
+export function calculerAssuranceVie(entrees: EntreeAssuranceVie[]): ResultatAssuranceVie[] {
+  // L'abattement global de 30 500 € (757 B) se répartit entre les bénéficiaires non exonérés, au prorata des primes.
+  const totalPrimesTaxables = entrees.reduce((s, e) => s + (avExonere(e) ? 0 : e.primesApres70), 0);
+  return entrees.map((e) => {
+    if (avExonere(e)) return { exonere: true, baseTaxable990I: 0, prelevement990I: 0, abattement757B: 0, primesTaxables757B: 0 };
+    const base = Math.max(0, e.capitalAvant70 - ABATTEMENT_990I);
+    const prelevement = Math.min(base, SEUIL_990I) * 0.2 + Math.max(0, base - SEUIL_990I) * 0.3125;
+    const abattement757B = totalPrimesTaxables > 0 ? (ABATTEMENT_757B * e.primesApres70) / totalPrimesTaxables : 0;
+    return {
+      exonere: false,
+      baseTaxable990I: arrondi(base),
+      prelevement990I: arrondi(prelevement, 0),
+      abattement757B: arrondi(abattement757B),
+      primesTaxables757B: arrondi(Math.max(0, e.primesApres70 - abattement757B)),
+    };
+  });
 }

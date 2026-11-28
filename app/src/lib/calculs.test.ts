@@ -242,7 +242,7 @@ describe('plus-value immobilière', () => {
 
 import { devolution, valoriser, type FamilleDefunt, type Souche } from './devolution';
 
-const enfant = (nom: string, o: Partial<Souche> = {}): Souche => ({ id: nom, nom, vivant: true, commun: true, representants: 0, ...o });
+const enfant = (nom: string, o: Partial<Souche> = {}): Souche => ({ id: nom, nom, etat: 'vivant', commun: true, representants: 0, ...o });
 const famille = (o: Partial<FamilleDefunt>): FamilleDefunt => ({
   conjoint: false, ageConjoint: 70, enfants: [], pere: false, mere: false, freresSoeurs: [],
   donationEntreEpoux: false, optionLegale: 'quart', optionDDV: 'usufruit', ...o,
@@ -254,7 +254,7 @@ describe('dévolution légale', () => {
     expect(parts(famille({ enfants: [enfant('A'), enfant('B'), enfant('C')] }))).toEqual(['A:1/3|0|0', 'B:1/3|0|0', 'C:1/3|0|0']);
   });
   it('représentation : enfant prédécédé avec 2 enfants', () => {
-    const r = devolution(famille({ enfants: [enfant('A'), enfant('B', { vivant: false, representants: 2 })] }));
+    const r = devolution(famille({ enfants: [enfant('A'), enfant('B', { etat: 'predecede', representants: 2 })] }));
     expect(r.heritiers.map((h) => h.pp.toString())).toEqual(['1/2', '1/4', '1/4']);
     expect(r.heritiers[1].fractionAbattement).toBe(0.5);
   });
@@ -282,7 +282,7 @@ describe('dévolution légale', () => {
       .toEqual(['1/4', '1/4', '1/4', '1/4']);
   });
   it('les parts totalisent toujours 1 (hors part restante)', () => {
-    const r = devolution(famille({ conjoint: true, donationEntreEpoux: true, optionDDV: 'quartUsufruit', enfants: [enfant('A'), enfant('B', { vivant: false, representants: 3 })] }));
+    const r = devolution(famille({ conjoint: true, donationEntreEpoux: true, optionDDV: 'quartUsufruit', enfants: [enfant('A'), enfant('B', { etat: 'predecede', representants: 3 })] }));
     const pp = r.heritiers.reduce((s, h) => s + h.pp.valeur, 0);
     const us = r.heritiers.reduce((s, h) => s + h.us.valeur, 0);
     const np = r.heritiers.reduce((s, h) => s + h.np.valeur, 0);
@@ -324,5 +324,135 @@ describe('prorata de taxe foncière', () => {
   it('trimestre civil', () => {
     expect(trimestreCivil('2026-11-28')).toEqual({ debut: '2026-10-01', fin: '2026-12-31' });
     expect(trimestreCivil('2028-02-10')).toEqual({ debut: '2028-01-01', fin: '2028-03-31' });
+  });
+});
+
+import { joursFeries, zoneDepuisDepartement } from './delais';
+
+describe('jours fériés locaux', () => {
+  it('Alsace-Moselle : 26 décembre ; Vendredi saint seulement en option', () => {
+    expect(joursFeries(2026, 'alsace').get('2026-12-26')).toBe('2e jour de Noël');
+    expect(joursFeries(2026, 'alsace').has('2026-04-03')).toBe(false);
+    expect(joursFeries(2026, 'alsaceVendrediSaint').get('2026-04-03')).toBe('Vendredi saint');
+    expect(joursFeries(2026).has('2026-12-26')).toBe(false);
+  });
+  it('outre-mer : abolition de l\'esclavage', () => {
+    expect(joursFeries(2026, '972').has('2026-05-22')).toBe(true);
+    expect(joursFeries(2026, '976').has('2026-04-27')).toBe(true);
+    expect(zoneDepuisDepartement('67')).toBe('alsace');
+    expect(zoneDepuisDepartement('974')).toBe('974');
+    expect(zoneDepuisDepartement('75')).toBe('national');
+  });
+  it('rétractation reportée par un jour férié local', () => {
+    const [r] = delaisVente({ ...ENTREES_VENTE_DEFAUT, datePresentationSRU: '2026-12-16', zone: 'alsace' });
+    expect(r.date).toBe('2026-12-28'); // 26 = samedi + férié, 27 = dimanche → lundi 28
+    const [n] = delaisVente({ ...ENTREES_VENTE_DEFAUT, datePresentationSRU: '2026-05-12', zone: '972' });
+    expect(n.date).toBe('2026-05-26'); // 22 mai férié en Martinique (ven.), 23-24 week-end, 25 lundi de Pentecôte → mardi 26
+  });
+});
+
+describe('plus-value : cas particuliers', () => {
+  const base = { ...PARAMS_PV_DEFAUT, dateAcquisition: '2012-06-15', dateCession: '2026-11-28' };
+  it('terrain à bâtir : pas de forfait travaux ni de surtaxe', () => {
+    const r = calculerPlusValue({ ...base, typeBien: 'terrain', prixCession: 900000 });
+    expect(r.travauxForfaitApplique).toBe(false);
+    expect(r.surtaxe).toBe(0);
+  });
+  it('retraité modeste : exonération totale', () => {
+    expect(calculerPlusValue({ ...base, retraiteModeste: true }).total).toBe(0);
+  });
+  it('remploi de la moitié du prix : moitié de la plus-value exonérée', () => {
+    const r = calculerPlusValue({ ...base, remploiPremierLogement: 175000 });
+    expect(r.fractionRemploi).toBe(0.5);
+    expect(r.baseIR).toBe(24150);
+  });
+  it('non-résident EEE : 150 000 € de plus-value nette exonérés, PS à 7,5 %', () => {
+    const r = calculerPlusValue({ ...base, prixCession: 900000, nonResidentEEE: true, affilieSecuEEE: true });
+    // base IR avant exonération : 655 000 × 46 % = 301 300 → 151 300 après exonération
+    expect(r.exonerationNonResident).toBe(150000);
+    expect(r.baseIR).toBe(151300);
+    expect(r.tauxPS).toBe(7.5);
+  });
+});
+
+import { calculerAssuranceVie } from './succession';
+
+describe('assurance-vie et exonération fratrie', () => {
+  it('990 I : 152 500 € d\'abattement, 20 % puis 31,25 % au-delà de 700 000 €', () => {
+    const [a, b] = calculerAssuranceVie([
+      { lien: 'enfant', capitalAvant70: 252500, primesApres70: 0 },
+      { lien: 'tiers', capitalAvant70: 1052500, primesApres70: 0 },
+    ]);
+    expect(a.prelevement990I).toBe(20000); // 100 000 × 20 %
+    expect(b.prelevement990I).toBe(140000 + 62500); // 700 000 × 20 % + 200 000 × 31,25 %
+  });
+  it('757 B : 30 500 € partagés entre bénéficiaires non exonérés, conjoint exonéré', () => {
+    const r = calculerAssuranceVie([
+      { lien: 'conjoint', capitalAvant70: 500000, primesApres70: 100000 },
+      { lien: 'enfant', capitalAvant70: 0, primesApres70: 40000 },
+      { lien: 'enfant', capitalAvant70: 0, primesApres70: 20000 },
+    ]);
+    expect(r[0].exonere).toBe(true);
+    expect(r[1].abattement757B).toBeCloseTo(20333.33, 2);
+    expect(r[2].primesTaxables757B).toBeCloseTo(9833.33, 2);
+  });
+  it('frère remplissant les conditions de l\'art. 796-0 ter : exonéré', () => {
+    const r = calculerDroits({ operation: 'succession', lien: 'frereSoeur', montant: 200000, handicap: false, donationsAnterieures: 0, donFamilialArgent: false, exonerationFratrie: true });
+    expect(r.droits).toBe(0);
+    expect(calculerAssuranceVie([{ lien: 'frereSoeur', exonerationFratrie: true, capitalAvant70: 400000, primesApres70: 0 }])[0].exonere).toBe(true);
+  });
+});
+
+describe('dévolution : ordres 3 et 4, renonciation, legs, neveux', () => {
+  it('ascendants ordinaires : fente entre les deux branches', () => {
+    const r = devolution(famille({ ascendantsPaternels: { nombre: 2, degre: 2 }, ascendantsMaternels: { nombre: 1, degre: 2 } }));
+    expect(r.heritiers.map((h) => h.pp.toString())).toEqual(['1/4', '1/4', '1/2']);
+  });
+  it('une seule branche d\'ascendants : tout pour elle, même s\'il y a des cousins de l\'autre branche', () => {
+    const r = devolution(famille({ ascendantsMaternels: { nombre: 1, degre: 3 }, collaterauxPaternels: { nombre: 3, degre: 4 } }));
+    expect(r.heritiers.map((h) => h.pp.toString())).toEqual(['1']);
+  });
+  it('collatéraux ordinaires : fente, puis par tête ; au-delà du 6e degré, rien', () => {
+    const r = devolution(famille({ collaterauxPaternels: { nombre: 2, degre: 3 }, collaterauxMaternels: { nombre: 4, degre: 4 } }));
+    expect(r.heritiers.map((h) => h.pp.toString())).toEqual(['1/4', '1/4', '1/8', '1/8', '1/8', '1/8']);
+    expect(r.heritiers[0].lien).toBe('parent4eDegre');
+    expect(devolution(famille({ collaterauxPaternels: { nombre: 1, degre: 7 } })).restant?.fraction.toString()).toBe('1');
+  });
+  it('un seul parent, pas de frère : 1/2 au parent, 1/2 aux ascendants de l\'autre branche (art. 738-1)', () => {
+    const r = devolution(famille({ pere: true, ascendantsMaternels: { nombre: 2, degre: 2 } }));
+    expect(r.heritiers.map((h) => `${h.qualite}:${h.pp}`)).toEqual(['Parent:1/2', 'Branche maternelle:1/4', 'Branche maternelle:1/4']);
+  });
+  it('renonciation sans représentant : la part accroît les autres ; avec représentants : représentation', () => {
+    expect(devolution(famille({ enfants: [enfant('A'), enfant('B', { etat: 'renonce' })] })).heritiers.map((h) => h.pp.toString())).toEqual(['1']);
+    const r = devolution(famille({ enfants: [enfant('A'), enfant('B', { etat: 'renonce', representants: 2 })] }));
+    expect(r.heritiers.map((h) => h.pp.toString())).toEqual(['1/2', '1/4', '1/4']);
+    expect(r.avertissements.some((a) => a.includes('art. 754'))).toBe(true);
+  });
+  it('neveux : plusieurs souches → tarif frères et sœurs partagé ; souche unique → 55 %', () => {
+    const plusieurs = devolution(famille({ freresSoeurs: [enfant('F1'), enfant('F2', { etat: 'predecede', representants: 2 })] }));
+    expect(plusieurs.heritiers[1]).toMatchObject({ lien: 'frereSoeur', fractionAbattement: 0.5 });
+    const unique = devolution(famille({ freresSoeurs: [enfant('F', { etat: 'predecede', representants: 2 })] }));
+    expect(unique.heritiers[0]).toMatchObject({ lien: 'neveuNiece', fractionAbattement: 1 });
+  });
+  it('legs de la quotité disponible au partenaire de PACS (2 enfants) : 1/3', () => {
+    const r = devolution(famille({ enfants: [enfant('A'), enfant('B')], legs: { actif: true, beneficiaire: 'Partenaire', lien: 'conjoint', pourcentageQD: 100 } }));
+    expect(r.heritiers.map((h) => `${h.nom}:${h.pp}`)).toEqual(['A:1/3', 'B:1/3', 'Partenaire:1/3']);
+  });
+  it('legs de la moitié de la QD à un tiers, sans réservataire : 1/2', () => {
+    const r = devolution(famille({ freresSoeurs: [enfant('F')], legs: { actif: true, beneficiaire: 'Ami', lien: 'tiers', pourcentageQD: 50 } }));
+    expect(r.heritiers.map((h) => `${h.nom}:${h.pp}`)).toEqual(['F:1/2', 'Ami:1/2']);
+  });
+  it('les parts totalisent 1 avec un legs et un usufruit', () => {
+    const r = devolution(famille({ conjoint: true, optionLegale: 'usufruit', enfants: [enfant('A'), enfant('B')], legs: { actif: true, beneficiaire: 'X', lien: 'tiers', pourcentageQD: 60 } }));
+    const pp = r.heritiers.reduce((s, h) => s + h.pp.valeur, 0);
+    const us = r.heritiers.reduce((s, h) => s + h.us.valeur, 0);
+    expect(pp + us).toBeCloseTo(1, 10);
+  });
+});
+
+describe('legs universel', () => {
+  it('toute la quotité disponible sans réservataire : seuls restent les légataires', () => {
+    const r = devolution(famille({ collaterauxPaternels: { nombre: 2, degre: 3 }, legs: { actif: true, beneficiaire: 'P', lien: 'conjoint', pourcentageQD: 100 } }));
+    expect(r.heritiers.map((h) => `${h.nom}:${h.pp}`)).toEqual(['P:1']);
   });
 });

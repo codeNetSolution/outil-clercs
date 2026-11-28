@@ -24,7 +24,7 @@ import { departementDepuisCodePostal, trouverDepartement } from '../lib/departem
 import { nouvellePartie, STATUTS, TYPES_DOSSIER, uid, useDossiers, type Dossier, type Partie, type Statut } from '../lib/store';
 import { ICONE_TYPE } from './Dossiers';
 import GenerateurDelais from '../components/GenerateurDelais';
-import type { DelaiCalcule } from '../lib/delais';
+import { ENTREES_SUCCESSION_DEFAUT, ENTREES_VENTE_DEFAUT, zoneDepuisDepartement, type DelaiCalcule } from '../lib/delais';
 import { Wand2 } from 'lucide-react';
 
 const ROLES: Record<string, string[]> = {
@@ -259,7 +259,14 @@ function Echeances({ d, maj }: { d: Dossier; maj: (f: (d: Dossier) => Dossier) =
           sousTitre={typeDelais === 'vente' ? 'Rétractation, prêt, préemption, signature' : 'Option successorale, déclaration de succession'} />
         <GenerateurDelais
           type={typeDelais}
-          valeur={d.parametresDelais ?? {}}
+          valeur={(() => {
+            const zone = zoneDepuisDepartement(departementDepuisCodePostal(`${d.bien.commune} ${d.bien.adresse}`));
+            const p = d.parametresDelais ?? {};
+            return {
+              vente: { ...ENTREES_VENTE_DEFAUT, zone, ...p.vente },
+              succession: { ...ENTREES_SUCCESSION_DEFAUT, zone, ...p.succession },
+            };
+          })()}
           onChange={(v) => maj((x) => ({ ...x, parametresDelais: v }))}
           onAjouter={ajouterDelais}
           libelleAjouter="Ajouter aux échéances du dossier"
