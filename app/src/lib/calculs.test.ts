@@ -584,3 +584,17 @@ describe('quotes-parts d\'un bien au fil des décès', () => {
     }
   });
 });
+
+describe('cantonnement du conjoint', () => {
+  it('dévolution : 1/4 en usufruit, enfants 1/4 NP et 3/4 PP', () => {
+    expect(parts(famille({ conjoint: true, donationEntreEpoux: true, optionDDV: 'cantonnement', cantonnementPct: 25, enfants: [enfant('A'), enfant('B')] })))
+      .toEqual(['Conjoint survivant:0|1/4|0', 'A:3/8|0|1/8', 'B:3/8|0|1/8']);
+  });
+  it('quotes-parts, bien commun : mère 1/2 PP + 1/8 US, chaque enfant (3) 1/24 NP + 1/8 PP', () => {
+    const fam: FamilleBien = { pere: { id: 'P', nom: 'Père', naissance: '' }, mere: { id: 'M', nom: 'Mère', naissance: '' }, maries: true, enfants: [{ id: 'A', nom: 'A' }, { id: 'B', nom: 'B' }, { id: 'C', nom: 'C' }] };
+    const [, e1] = calculerQuotesParts(fam, new Map([['P', new Fraction(1, 2)], ['M', new Fraction(1, 2)]]), [
+      { id: '1', personneId: 'P', date: '2020-01-01', optionConjoint: { type: 'ddv', option: 'cantonnement', cantonnementPct: 25 } },
+    ]);
+    expect(Object.fromEntries(e1.detentions.map((d) => [d.nom, `${d.pp}|${d.us}|${d.np}`]))).toEqual({ Mère: '1/2|1/8|0', A: '1/8|0|1/24', B: '1/8|0|1/24', C: '1/8|0|1/24' });
+  });
+});

@@ -26,7 +26,7 @@ export interface Souche {
 }
 
 export type OptionLegale = 'usufruit' | 'quart';
-export type OptionDDV = 'usufruit' | 'quartUsufruit' | 'quotite';
+export type OptionDDV = 'usufruit' | 'quartUsufruit' | 'quotite' | 'cantonnement';
 
 /** Ascendants ou collatéraux ordinaires d'une branche : degré du plus proche et nombre à ce degré. */
 export interface ParentsBranche {
@@ -51,6 +51,8 @@ export interface FamilleDefunt {
   donationEntreEpoux: boolean;
   optionLegale: OptionLegale;
   optionDDV: OptionDDV;
+  /** Cantonnement (art. 1094-1 al. 3 C. civ.) : part de la succession recueillie en usufruit, en % (25 = 1/4). */
+  cantonnementPct?: number;
   ascendantsPaternels?: ParentsBranche;
   ascendantsMaternels?: ParentsBranche;
   collaterauxPaternels?: ParentsBranche;
@@ -175,6 +177,10 @@ function devolutionLegale(f: FamilleDefunt): ResultatDevolution {
       explications.push('Donation entre époux : le conjoint choisit entre la quotité disponible en pleine propriété, 1/4 en pleine propriété et 3/4 en usufruit, ou la totalité en usufruit (art. 1094-1 C. civ.).');
       if (f.optionDDV === 'usufruit') {
         heritiers.push(part('Conjoint survivant', 'Conjoint', 'conjoint', ZERO, UN), ...repartir(enfants, OPT_ENFANTS, ZERO, UN));
+      } else if (f.optionDDV === 'cantonnement') {
+        const c = new Fraction(Math.round(Math.min(100, Math.max(0, f.cantonnementPct ?? 25)) * 100), 10000);
+        explications.push(`Le conjoint cantonne son émolument à l'usufruit de ${c} de la succession (art. 1094-1 al. 3 C. civ.) : les enfants recueillent la nue-propriété de cette part et la pleine propriété du reste.`);
+        heritiers.push(part('Conjoint survivant', 'Conjoint', 'conjoint', ZERO, c), ...repartir(enfants, OPT_ENFANTS, UN.moins(c), c));
       } else if (f.optionDDV === 'quartUsufruit') {
         const t = new Fraction(3, 4);
         heritiers.push(part('Conjoint survivant', 'Conjoint', 'conjoint', new Fraction(1, 4), t), ...repartir(enfants, OPT_ENFANTS, ZERO, t));

@@ -13,7 +13,7 @@ import { tauxUsufruit } from './succession';
 
 export type OptionConjoint =
   | { type: 'legale'; option: OptionLegale }
-  | { type: 'ddv'; option: OptionDDV };
+  | { type: 'ddv'; option: OptionDDV; cantonnementPct?: number };
 
 export interface FamilleBien {
   pere: { id: string; nom: string; naissance: string };
@@ -118,6 +118,7 @@ export function calculerQuotesParts(famille: FamilleBien, initial: Map<string, F
           donationEntreEpoux: d.optionConjoint.type === 'ddv',
           optionLegale: d.optionConjoint.type === 'legale' ? d.optionConjoint.option : 'quart',
           optionDDV: d.optionConjoint.type === 'ddv' ? d.optionConjoint.option : 'usufruit',
+          cantonnementPct: d.optionConjoint.type === 'ddv' ? d.optionConjoint.cantonnementPct : undefined,
         }
       : {
           conjoint: false,

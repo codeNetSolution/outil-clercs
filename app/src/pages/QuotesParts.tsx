@@ -12,6 +12,7 @@ type Origine = 'commun' | 'pere' | 'mere' | 'libre';
 const OPTIONS: { cle: string; label: string; valeur: OptionConjoint }[] = [
   { cle: 'usufruit', label: "Usufruit de la totalité (option légale)", valeur: { type: 'legale', option: 'usufruit' } },
   { cle: 'quart', label: '1/4 en pleine propriété (option légale)', valeur: { type: 'legale', option: 'quart' } },
+  { cle: 'ddv-cantonnement', label: "Donation entre époux, cantonnement : usufruit d'une partie (1/4 par défaut)", valeur: { type: 'ddv', option: 'cantonnement', cantonnementPct: 25 } },
   { cle: 'ddv-usufruit', label: 'Donation entre époux : totalité en usufruit', valeur: { type: 'ddv', option: 'usufruit' } },
   { cle: 'ddv-quart', label: 'Donation entre époux : 1/4 en pleine propriété et 3/4 en usufruit', valeur: { type: 'ddv', option: 'quartUsufruit' } },
   { cle: 'ddv-qd', label: 'Donation entre époux : quotité disponible en pleine propriété', valeur: { type: 'ddv', option: 'quotite' } },
@@ -157,8 +158,19 @@ export default function QuotesParts() {
                           <select value={cleOption(d.optionConjoint)} onChange={(e) => majDeces(d.id, { optionConjoint: OPTIONS.find((o) => o.cle === e.target.value)!.valeur })}>
                             {OPTIONS.map((o) => <option key={o.cle} value={o.cle}>{o.label}</option>)}
                           </select>
-                          <span className="hint">Sans effet si l'autre parent est déjà décédé. L'option légale « usufruit » n'existe que si tous les enfants sont communs.</span>
+                          <span className="hint">Sans effet si l'autre parent est déjà décédé. L'option légale « usufruit » n'existe que si tous les enfants sont communs. Le cantonnement suppose une donation entre époux (ou un testament).</span>
                         </label>
+                      )}
+                      {estParent && famille.maries && d.optionConjoint.type === 'ddv' && d.optionConjoint.option === 'cantonnement' && (
+                        <div style={{ flex: '1 1 100%' }}>
+                          <ChampNombre
+                            label="Part de la succession recueillie en usufruit"
+                            value={d.optionConjoint.cantonnementPct ?? 25}
+                            onChange={(v) => majDeces(d.id, { optionConjoint: { type: 'ddv', option: 'cantonnement', cantonnementPct: Math.min(100, v) } })}
+                            suffixe="%"
+                            hint="25 % = 1/4 en usufruit ; les enfants reçoivent la nue-propriété de cette part et la pleine propriété du reste"
+                          />
+                        </div>
                       )}
                     </div>
                   );

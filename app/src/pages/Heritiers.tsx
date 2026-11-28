@@ -90,8 +90,12 @@ export default function Heritiers() {
                         <option value="usufruit">Totalité en usufruit</option>
                         <option value="quartUsufruit">1/4 en pleine propriété et 3/4 en usufruit</option>
                         <option value="quotite">Quotité disponible en pleine propriété</option>
+                        <option value="cantonnement">Cantonnement : usufruit d'une partie seulement</option>
                       </select>
                     </label>
+                  )}
+                  {aEnfants && f.donationEntreEpoux && f.optionDDV === 'cantonnement' && (
+                    <ChampNombre label="Part recueillie en usufruit" value={f.cantonnementPct ?? 25} onChange={(v) => set('cantonnementPct', Math.min(100, v))} suffixe="%" hint="25 % = 1/4 en usufruit (art. 1094-1 al. 3 C. civ.)" />
                   )}
                   {aEnfants && !f.donationEntreEpoux && (
                     <label className="full">
