@@ -13,7 +13,7 @@
 
 ## Utiliser l'application
 
-👉 **[Ouvrir Assistant Notariat](https://VOTRE-COMPTE.github.io/outil-clercs/)**
+👉 **[Ouvrir Assistant Notariat](https://codenetsolution.github.io/outil-clercs/)**
 
 Rien à installer : l'application s'ouvre dans le navigateur, sur ordinateur comme sur mobile.
 

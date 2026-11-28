@@ -5,7 +5,7 @@ export const VERSION = '0.1.0 (version de test)';
 export const CONTACT_EMAIL = '';
 
 /** Lien vers le code source (ex : page GitHub), affiché dans « À propos » s'il est renseigné. */
-export const LIEN_PROJET = '';
+export const LIEN_PROJET = 'https://github.com/codeNetSolution/outil-clercs';
 
 /** Date de dernière vérification des barèmes, affichée aux utilisateurs. */
 export const BAREMES_VERIFIES_LE = 'novembre 2026 (non encore validés par un professionnel)';
