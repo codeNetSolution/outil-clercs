@@ -456,3 +456,72 @@ describe('legs universel', () => {
     expect(r.heritiers.map((h) => `${h.nom}:${h.pp}`)).toEqual(['P:1']);
   });
 });
+
+import { fraisPret, fraisMainlevee, fraisDonation, fraisSuccession, droitsCessionTitres, tauxTVA } from './fraisActes';
+import { calculerViager, facteurAnnuite, fractionImposableRente } from './viager';
+
+describe('frais d\'actes (lot 2)', () => {
+  it('prêt de 100 000 € : émoluments 398,76 € HT (art. A444-143)', () => {
+    // 6500×1,29 % + 10500×0,532 % + 43000×0,355 % + 40000×0,266 % = 83,85 + 55,86 + 152,65 + 106,40
+    const r = fraisPret({ capital: 100000, garantie: 'preteurDeniers', accessoiresPct: 20, formalitesHT: 0, debours: 0 });
+    expect(r.emolumentsHT).toBeCloseTo(398.76, 2);
+    expect(r.lignes.find((l) => l.libelle.startsWith('Taxe de publicité'))).toBeUndefined(); // prêteur de deniers : pas de TPF
+    expect(r.lignes.find((l) => l.libelle.startsWith('Contribution'))!.montant).toBe(60); // 0,05 % × 120 000
+  });
+  it('hypothèque : TPF 0,70 % + 2,14 % sur le montant garanti', () => {
+    const r = fraisPret({ capital: 100000, garantie: 'hypotheque', accessoiresPct: 20, formalitesHT: 0, debours: 0 });
+    expect(r.lignes.find((l) => l.libelle === 'Taxe de publicité foncière')!.montant).toBe(840);
+    expect(r.lignes.find((l) => l.libelle === "Frais d'assiette")!.montant).toBeCloseTo(17.98, 2);
+  });
+  it('mainlevée : 78 € jusqu\'à 77 090 €, 150 € au-delà ; CSI 0,10 % min. 15 €', () => {
+    expect(fraisMainlevee({ montantInscrit: 50000, formalitesHT: 0, debours: 0 }).emolumentsHT).toBe(78);
+    const r = fraisMainlevee({ montantInscrit: 120000, formalitesHT: 0, debours: 0 });
+    expect(r.emolumentsHT).toBe(150);
+    expect(r.taxes).toBe(120);
+  });
+  it('donation de 100 000 € : barème standard et barème réduit', () => {
+    // 6500×4,837 % + 10500×1,995 % + 43000×1,33 % + 40000×0,998 % = 314,405 + 209,475 + 571,9 + 399,2 = 1494,98
+    expect(fraisDonation({ valeur: 100000, argentSeulement: false, valeurImmeubles: 0, tauxTPF: 0.6, formalitesHT: 0, debours: 0 }).emolumentsHT).toBeCloseTo(1494.98, 2);
+    expect(fraisDonation({ valeur: 100000, argentSeulement: true, valeurImmeubles: 0, tauxTPF: 0.6, formalitesHT: 0, debours: 0 }).emolumentsHT).toBeCloseTo(717.89, 2); // 150,93 + 100,59 + 274,77 + 191,60
+  });
+  it('succession : déclaration + attestation + notoriété', () => {
+    // déclaration sur 300 000 : 100,62 + 89,355 + 75,4 + 1150,2 = 1415,575 ; attestation sur 200 000 : 125,775 + 111,72 + 94,38 + 904,4 = 1236,275
+    const r = fraisSuccession({ actifBrut: 300000, valeurImmeubles: 200000, notoriete: true, formalitesHT: 0, debours: 0 });
+    expect(r.emolumentsHT).toBeCloseTo(1415.575 + 1236.275 + 56.6, 1);
+  });
+  it('outre-mer : majoration et TVA', () => {
+    expect(tauxTVA('974')).toBe(8.5);
+    expect(tauxTVA('976')).toBe(0);
+    const r = fraisPret({ capital: 100000, garantie: 'preteurDeniers', accessoiresPct: 0, formalitesHT: 0, debours: 0, departement: '974' });
+    expect(r.emolumentsHT).toBeCloseTo(398.76 * 1.36, 2);
+    expect(r.tva).toBeCloseTo(398.76 * 1.36 * 0.085, 2);
+  });
+  it('frais d\'acquisition à La Réunion : majoration de 36 % et TVA à 8,5 %', () => {
+    const r = calculerFraisAcquisition({ ...PARAMS_DEFAUT, prix: 100000, departement: '974', tauxDepartemental: 5 });
+    expect(r.majorationDOM).toBe(36);
+    expect(r.emolumentsHT).toBeCloseTo(1196.25 * 1.36, 1);
+    expect(r.tauxTVA).toBe(8.5);
+  });
+  it('cession de titres : SPI 5 %, parts 3 % après abattement, actions 0,1 %, minimum 25 €', () => {
+    expect(droitsCessionTitres({ type: 'spi', prix: 200000, partsCedees: 50, partsTotal: 100 }).droits).toBe(10000);
+    const parts = droitsCessionTitres({ type: 'parts', prix: 100000, partsCedees: 50, partsTotal: 100 });
+    expect(parts.abattement).toBe(11500);
+    expect(parts.droits).toBe(2655);
+    expect(droitsCessionTitres({ type: 'actions', prix: 10000, partsCedees: 1, partsTotal: 1 })).toMatchObject({ droits: 25, minimumApplique: true });
+  });
+});
+
+describe('viager', () => {
+  it('facteur d\'annuité et fraction imposable', () => {
+    expect(facteurAnnuite(10, 0)).toBe(10);
+    expect(facteurAnnuite(10, 3)).toBeCloseTo(8.5302, 4);
+    expect([45, 55, 65, 75].map(fractionImposableRente)).toEqual([70, 50, 40, 30]);
+  });
+  it('viager occupé : décote du droit d\'usage, puis rente', () => {
+    const r = calculerViager({ valeurLibre: 300000, occupe: true, loyerMensuel: 1000, esperanceVie: 10, tauxActualisation: 3, bouquet: 50000, ageCredirentier: 78 });
+    expect(r.droitUsage).toBeCloseTo(102362.43, 0);
+    expect(r.valeurOccupee).toBeCloseTo(197637.57, 0);
+    expect(r.renteMensuelle).toBeCloseTo((197637.57 - 50000) / 8.5302 / 12, 0);
+    expect(r.duhFiscal).toBe(54000); // 300 000 × 30 % × 60 %
+  });
+});

@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react';
 import { HashRouter, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import {
   Calculator,
+  Receipt,
+  Hourglass,
+  Building2,
   CalendarClock,
   TrendingUp,
   GitFork,
@@ -33,6 +36,9 @@ import Delais from './pages/Delais';
 import PlusValue from './pages/PlusValue';
 import Heritiers from './pages/Heritiers';
 import Prorata from './pages/Prorata';
+import FraisActes from './pages/FraisActes';
+import Viager from './pages/Viager';
+import CessionParts from './pages/CessionParts';
 import Bandeau from './components/Bandeau';
 import { useTheme } from './components/ui';
 import { VERSION } from './config';
@@ -43,14 +49,19 @@ const LIENS: { section: string | null; items: Lien[] }[] = [
   { section: null, items: [
     { to: '/', label: 'Tableau de bord', icon: LayoutDashboard, end: true },
     { to: '/dossiers', label: 'Dossiers', icon: FolderOpen },
+    { to: '/delais', label: 'Délais', icon: CalendarClock },
   ] },
-  { section: 'Calculs', items: [
+  { section: 'Immobilier', items: [
     { to: '/frais', label: "Frais d'acquisition", icon: Calculator },
+    { to: '/frais-actes', label: "Frais d'actes", icon: Receipt },
     { to: '/plus-value', label: 'Plus-value immobilière', icon: TrendingUp },
     { to: '/prorata', label: 'Prorata taxe foncière', icon: Percent },
+    { to: '/viager', label: 'Viager', icon: Hourglass },
+    { to: '/cession-parts', label: 'Cession de parts', icon: Building2 },
+  ] },
+  { section: 'Famille', items: [
     { to: '/heritiers', label: 'Qui hérite ?', icon: GitFork },
     { to: '/succession', label: 'Succession & donation', icon: Users },
-    { to: '/delais', label: 'Délais', icon: CalendarClock },
   ] },
   { section: 'Rédaction', items: [{ to: '/actes', label: 'Actes & courriers', icon: FileSignature }] },
   { section: 'Aide', items: [
@@ -138,6 +149,9 @@ function Coquille() {
             <Route path="/plus-value" element={<PlusValue />} />
             <Route path="/heritiers" element={<Heritiers />} />
             <Route path="/prorata" element={<Prorata />} />
+            <Route path="/frais-actes" element={<FraisActes />} />
+            <Route path="/viager" element={<Viager />} />
+            <Route path="/cession-parts" element={<CessionParts />} />
             <Route path="/a-propos" element={<APropos />} />
           </Routes>
         </div>

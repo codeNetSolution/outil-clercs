@@ -1,4 +1,5 @@
 import { appliquerBareme, arrondi, type LigneTranche, type Tranche } from './bareme';
+import { majorationDOM, tauxTVA } from './fraisActes';
 
 /**
  * Émoluments proportionnels du notaire pour une vente (art. A444-91 C. com.),
@@ -57,6 +58,9 @@ export interface ResultatAcquisition {
   remise: number;
   emolumentsHT: number;
   plafondApplique: boolean;
+  majorationDOM: number; // % (art. A444-53)
+  montantMajoration: number;
+  tauxTVA: number;
   emolumentsFormalitesHT: number;
   tvaSurEmoluments: number;
   emolumentsTTC: number;
@@ -89,8 +93,12 @@ export function calculerFraisAcquisition(p: ParamsAcquisition): ResultatAcquisit
   const plafond = Math.max(90, assiette * 0.1);
   const plafondApplique = emolumentsHT > plafond;
   if (plafondApplique) emolumentsHT = plafond;
+  const maj = majorationDOM(p.departement);
+  const montantMajoration = (emolumentsHT * maj) / 100;
+  emolumentsHT += montantMajoration;
+  const tva = p.departement ? tauxTVA(p.departement) : TVA;
 
-  const tvaSurEmoluments = ((emolumentsHT + p.emolumentsFormalitesHT) * TVA) / 100;
+  const tvaSurEmoluments = ((emolumentsHT + p.emolumentsFormalitesHT) * tva) / 100;
   const emolumentsTTC = emolumentsHT + p.emolumentsFormalitesHT + tvaSurEmoluments;
 
   // 2. Droits de mutation (DMTO) ou taxe de publicité foncière (neuf)
@@ -119,6 +127,9 @@ export function calculerFraisAcquisition(p: ParamsAcquisition): ResultatAcquisit
     remise: arrondi(remise),
     emolumentsHT: arrondi(emolumentsHT),
     plafondApplique,
+    majorationDOM: maj,
+    montantMajoration: arrondi(montantMajoration),
+    tauxTVA: tva,
     emolumentsFormalitesHT: p.emolumentsFormalitesHT,
     tvaSurEmoluments: arrondi(tvaSurEmoluments),
     emolumentsTTC: arrondi(emolumentsTTC),

@@ -161,8 +161,9 @@ export default function FraisAcquisition() {
                   ))}
                   {r.remise > 0 && <tr className="sub"><td>Remise</td><td className="num taux">{pct(p.remisePct)}</td><td className="num">− {euros(r.remise)}</td></tr>}
                   {r.plafondApplique && <tr className="sub"><td colSpan={3}><span className="badge warn">Plafond de 10 % de la valeur du bien appliqué</span></td></tr>}
+                  {r.majorationDOM > 0 && <tr className="sub"><td>Majoration outre-mer (art. A444-53)</td><td className="num taux">{r.majorationDOM} %</td><td className="num">{euros(r.montantMajoration)}</td></tr>}
                   <tr className="sub"><td>Émoluments de formalités HT</td><td /><td className="num">{euros(r.emolumentsFormalitesHT)}</td></tr>
-                  <tr className="sub"><td>TVA</td><td className="num taux">20 %</td><td className="num">{euros(r.tvaSurEmoluments)}</td></tr>
+                  <tr className="sub"><td>TVA</td><td className="num taux">{r.tauxTVA.toLocaleString('fr-FR')} %</td><td className="num">{euros(r.tvaSurEmoluments)}</td></tr>
 
                   <tr className="groupe"><td>Débours</td><td /><td className="num">{euros(r.debours)}</td></tr>
                   <tr className="total"><td>Total</td><td /><td className="num">{euros(r.total)}</td></tr>
