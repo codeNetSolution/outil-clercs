@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, CalendarX2, ChevronRight, Gift, Home, Info, PieChart, Plus, TriangleAlert, UserPlus, Users, X } from 'lucide-react';
+import { ArrowRight, CalendarX2, ChevronRight, Gift, Home, Info, PieChart, Plus, Printer, TriangleAlert, UserPlus, Users, X } from 'lucide-react';
 import { ChampNombre } from '../components/Champ';
 import { CardHead, PageHeader, Segmented } from '../components/ui';
 import { euros } from '../lib/bareme';
@@ -56,6 +56,31 @@ export default function QuotesParts() {
 
   const etapes = useMemo(() => calculerQuotesParts(famille, initial, deces), [famille, initial, deces]);
 
+  // À l'impression, toutes les explications sont dépliées, puis remises dans leur état.
+  useEffect(() => {
+    let fermes: HTMLDetailsElement[] = [];
+    const avant = () => {
+      fermes = [...document.querySelectorAll<HTMLDetailsElement>('main details:not([open])')];
+      fermes.forEach((d) => (d.open = true));
+    };
+    const apres = () => fermes.forEach((d) => (d.open = false));
+    window.addEventListener('beforeprint', avant);
+    window.addEventListener('afterprint', apres);
+    return () => {
+      window.removeEventListener('beforeprint', avant);
+      window.removeEventListener('afterprint', apres);
+    };
+  }, []);
+
+  const libelleOrigine =
+    origine === 'commun' ? 'Bien commun aux deux époux (1/2 chacun)'
+    : origine === 'pere' ? `Bien appartenant à ${famille.pere.nom} seul`
+    : origine === 'mere' ? `Bien appartenant à ${famille.mere.nom} seule`
+    : `${famille.pere.nom} ${partPere} %, ${famille.mere.nom} ${partMere} %`;
+  const ordreDeces = [...deces].sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+  const nomDe = (id: string) => personnes.find((p) => p.id === id)?.nom ?? id;
+  const dateFr = (iso: string) => (iso ? new Date(iso).toLocaleDateString('fr-FR') : 'date non précisée');
+
   const majEnfant = (id: string, nom: string) => setFamille((f) => ({ ...f, enfants: f.enfants.map((e) => (e.id === id ? { ...e, nom } : e)) }));
   const majDeces = (id: string, c: Partial<Deces>) => setDeces((ds) => ds.map((d) => (d.id === id ? { ...d, ...c } : d)));
   const decedes = new Set(deces.map((d) => d.personneId));
@@ -67,10 +92,36 @@ export default function QuotesParts() {
         eyebrow="Famille"
         titre="Quotes-parts d'un bien"
         description="Qui détient quoi sur un bien immobilier, en pleine propriété, usufruit et nue-propriété, après chaque décès successif dans la famille."
+        actions={<button className="primary no-print" onClick={() => window.print()}><Printer size={16} />Imprimer / PDF</button>}
       />
 
+      <div className="print-only card" style={{ marginBottom: 12 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, marginBottom: 8 }}>
+          <strong>Données saisies</strong>
+          <span style={{ color: 'var(--muted)' }}>Édité le {new Date().toLocaleDateString('fr-FR')}</span>
+        </div>
+        <table className="detail-table">
+          <tbody>
+            <tr><td>Bien</td><td>{valeur > 0 ? `${euros(valeur)} · ` : ''}{libelleOrigine}</td></tr>
+            <tr><td>Parents</td><td>{famille.pere.nom}{famille.pere.naissance ? ` (né le ${dateFr(famille.pere.naissance)})` : ''} et {famille.mere.nom}{famille.mere.naissance ? ` (née le ${dateFr(famille.mere.naissance)})` : ''}{famille.maries ? ', mariés' : ', non mariés'}</td></tr>
+            <tr><td>Enfants</td><td>{famille.enfants.map((e) => e.nom).join(', ') || 'aucun'}</td></tr>
+            {ordreDeces.map((d, i) => (
+              <tr key={d.id}>
+                <td>Décès {i + 1}</td>
+                <td>
+                  {nomDe(d.personneId)}, le {dateFr(d.date)}
+                  {(d.personneId === 'pere' || d.personneId === 'mere') && famille.maries && !ordreDeces.slice(0, i).some((x) => x.personneId === (d.personneId === 'pere' ? 'mere' : 'pere'))
+                    ? ` · choix du conjoint : ${OPTIONS.find((o) => o.cle === cleOption(d.optionConjoint))?.label.toLowerCase()}${d.optionConjoint.type === 'ddv' && d.optionConjoint.option === 'cantonnement' ? ` (${d.optionConjoint.cantonnementPct ?? 25} %)` : ''}`
+                    : ''}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
       <div className="split">
-        <div className="stack">
+        <div className="stack no-print">
           <div className="card">
             <CardHead icon={Home} ton="gold" titre="Le bien" />
             <div className="form">
