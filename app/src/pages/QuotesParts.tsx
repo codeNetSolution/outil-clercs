@@ -143,6 +143,10 @@ export default function QuotesParts() {
               <div className="checklist">
                 {deces.map((d, i) => {
                   const estParent = d.personneId === 'pere' || d.personneId === 'mere';
+                  // Même ordre que le calcul : par date, les décès sans date à la fin.
+                  const ordre = [...deces].sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+                  const autre = d.personneId === 'pere' ? 'mere' : 'pere';
+                  const conjointSurvivant = estParent && famille.maries && !ordre.slice(0, ordre.indexOf(d)).some((x) => x.personneId === autre);
                   return (
                     <div key={d.id} className="checklist-item" style={{ flexWrap: 'wrap', alignItems: 'flex-end' }}>
                       <span className="badge accent nodot" style={{ alignSelf: 'center' }}>{i + 1}</span>
@@ -153,15 +157,20 @@ export default function QuotesParts() {
                       </label>
                       <label style={{ flex: '1 1 140px' }}>Date du décès<input type="date" value={d.date} onChange={(e) => majDeces(d.id, { date: e.target.value })} /></label>
                       <button className="ghost icone" aria-label="Retirer" onClick={() => setDeces((ds) => ds.filter((x) => x.id !== d.id))}><X size={15} /></button>
-                      {estParent && famille.maries && (
+                      {estParent && !conjointSurvivant && (
+                        <span className="hint" style={{ flex: '1 1 100%' }}>
+                          {famille.maries ? "Second décès d'un parent : plus de conjoint survivant, ses droits reviennent aux enfants par parts égales." : "Parents non mariés : pas de droits pour le survivant, les enfants héritent par parts égales."}
+                        </span>
+                      )}
+                      {conjointSurvivant && (
                         <label style={{ flex: '1 1 100%' }}>Choix du conjoint survivant
                           <select value={cleOption(d.optionConjoint)} onChange={(e) => majDeces(d.id, { optionConjoint: OPTIONS.find((o) => o.cle === e.target.value)!.valeur })}>
                             {OPTIONS.map((o) => <option key={o.cle} value={o.cle}>{o.label}</option>)}
                           </select>
-                          <span className="hint">Sans effet si l'autre parent est déjà décédé. L'option légale « usufruit » n'existe que si tous les enfants sont communs. Le cantonnement suppose une donation entre époux (ou un testament).</span>
+                          <span className="hint">L'option légale « usufruit » n'existe que si tous les enfants sont communs. Le cantonnement suppose une donation entre époux (ou un testament).</span>
                         </label>
                       )}
-                      {estParent && famille.maries && d.optionConjoint.type === 'ddv' && d.optionConjoint.option === 'cantonnement' && (
+                      {conjointSurvivant && d.optionConjoint.type === 'ddv' && d.optionConjoint.option === 'cantonnement' && (
                         <div style={{ flex: '1 1 100%' }}>
                           <ChampNombre
                             label="Part de la succession recueillie en usufruit"
